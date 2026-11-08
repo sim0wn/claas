@@ -1,6 +1,7 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { headers as nextHeaders } from "next/headers";
 import { forbidden, unauthorized } from "next/navigation";
 import * as z from "zod";
@@ -12,10 +13,13 @@ import {
   assertion as assertionTable,
   cloudCredential as cloudCredentialTable,
   course as courseTable,
+  deployment as deploymentTable,
+  hint as hintTable,
   labSubmission as labSubmissionTable,
   lab as labTable,
   lesson as lessonTable,
   member as memberTable,
+  learningObjective as objectiveTable,
 } from "@/schema";
 import { gradeSubmissionValidation, submitLabValidation } from "@/validations";
 
@@ -46,6 +50,17 @@ export type LabActionState = {
   success?: boolean;
 };
 
+export type LabContentActionState = {
+  errors?: Record<string, string[]>;
+  success: boolean;
+};
+
+export type SubmitLabState = {
+  error?: string;
+  errors?: Record<string, string[]>;
+  success: boolean;
+};
+
 export async function createLabAction(
   _previousState: LabActionState,
   formData: FormData,
@@ -59,7 +74,11 @@ export async function createLabAction(
 
   const { role } = await auth.api.getActiveMemberRole({ headers });
 
-  if (role !== "owner" && role !== "admin" && session.user.role !== "admin") {
+  if (
+    role !== "owner" &&
+    role !== "admin" &&
+    session.user.role !== "admin"
+  ) {
     forbidden();
   }
 
@@ -162,6 +181,22 @@ export async function createLabAction(
   }
 
   if (labId) {
+    const [existingLab] = await database
+      .select({ id: labTable.id })
+      .from(labTable)
+      .innerJoin(lessonTable, eq(lessonTable.id, labTable.lessonId))
+      .innerJoin(courseTable, eq(courseTable.id, lessonTable.courseId))
+      .where(
+        and(
+          eq(labTable.id, labId),
+          eq(lessonTable.id, lessonId),
+          eq(courseTable.id, courseId),
+          eq(courseTable.organizationId, organization.id),
+        ),
+      );
+    if (!existingLab) {
+      return { errors: { form: ["Laboratório não encontrado."] }, success: false };
+    }
     const [updatedLab] = await database
       .update(labTable)
       .set({
@@ -406,8 +441,9 @@ export async function runLabValidationAction(
 export async function submitLabAction(
   labIdInput: number,
   organizationId: string,
+  _previousState: SubmitLabState,
   formData: FormData,
-) {
+) : Promise<SubmitLabState> {
   const rawData = {
     labId: labIdInput,
     reflectionNotes: formData.get("reflectionNotes"),
@@ -442,6 +478,51 @@ export async function submitLabAction(
     return { error: "Membro não encontrado.", success: false };
   }
 
+  const [activeDeployment] = await database
+    .select({
+      deploymentId: deploymentTable.id,
+      deploymentStatus: deploymentTable.status,
+    })
+    .from(deploymentTable)
+    .innerJoin(labTable, eq(labTable.id, deploymentTable.labId))
+    .innerJoin(lessonTable, eq(lessonTable.id, labTable.lessonId))
+    .innerJoin(courseTable, eq(courseTable.id, lessonTable.courseId))
+    .where(
+      and(
+        eq(deploymentTable.labId, labId),
+        eq(deploymentTable.organizationId, organizationId),
+        eq(deploymentTable.status, "running"),
+        eq(courseTable.organizationId, organizationId),
+        or(
+          eq(deploymentTable.memberId, currentMember.id),
+          isNull(deploymentTable.memberId),
+        ),
+      ),
+    )
+    .orderBy(desc(deploymentTable.updatedAt))
+    .limit(1);
+
+  if (!activeDeployment) {
+    return {
+      error: "Inicie uma instância em execução antes de enviar o laboratório.",
+      success: false,
+    };
+  }
+
+  const assertions = await database
+    .select()
+    .from(assertionTable)
+    .where(eq(assertionTable.labId, labId));
+  const summary = evaluateAssertions(
+    assertions.map((assertion) => ({
+      command: assertion.command,
+      expectedOutput: assertion.expectedOutput ?? undefined,
+      id: assertion.id,
+      name: assertion.name,
+      points: assertion.points,
+    })),
+  );
+
   const existing = await database
     .select()
     .from(labSubmissionTable)
@@ -456,22 +537,270 @@ export async function submitLabAction(
     await database
       .update(labSubmissionTable)
       .set({
+        deploymentId: activeDeployment.deploymentId,
         reflectionNotes,
+        score: summary.totalScore,
         status: "submitted",
         submittedAt: new Date(),
+        validationResults: summary.results,
       })
       .where(eq(labSubmissionTable.id, existing[0].id));
   } else {
     await database.insert(labSubmissionTable).values({
+      deploymentId: activeDeployment.deploymentId,
       hintsViewed: [],
       labId,
       memberId: currentMember.id,
       reflectionNotes,
+      score: summary.totalScore,
       status: "submitted",
       submittedAt: new Date(),
-      validationResults: [],
+      validationResults: summary.results,
     });
   }
 
   return { success: true };
+}
+
+const labContentContext = z.object({
+  courseId: z.uuid("Curso inválido."),
+  labId: z.coerce.number().int().positive("Laboratório inválido."),
+  lessonId: z.coerce.number().int().positive("Lição inválida."),
+});
+
+export async function deleteAssertionAction(
+  formData: FormData,
+): Promise<void> {
+  const id = z.coerce.number().int().positive().parse(formData.get("id"));
+  const authorized = await authorizeLabContent(formData, id);
+  if (!authorized.lab) return;
+  const deleted = await database
+    .delete(assertionTable)
+    .where(and(eq(assertionTable.id, id), eq(assertionTable.labId, authorized.lab.id)))
+    .returning();
+  if (!deleted.length) return;
+  revalidatePath(`/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}/assertions`);
+  revalidatePath(`/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}`);
+}
+
+export async function deleteHintAction(
+  formData: FormData,
+): Promise<void> {
+  const id = z.coerce.number().int().positive().parse(formData.get("id"));
+  const authorized = await authorizeLabContent(formData, id);
+  if (!authorized.lab) return;
+  const deleted = await database
+    .delete(hintTable)
+    .where(and(eq(hintTable.id, id), eq(hintTable.labId, authorized.lab.id)))
+    .returning();
+  if (!deleted.length) return;
+  revalidatePath(`/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}/hints`);
+}
+
+export async function deleteLearningObjectiveAction(
+  formData: FormData,
+): Promise<void> {
+  const id = z.coerce.number().int().positive().parse(formData.get("id"));
+  const authorized = await authorizeLabContent(formData, id);
+  if (!authorized.lab) return;
+  await database
+    .delete(objectiveTable)
+    .where(
+      and(
+        eq(objectiveTable.id, id),
+        eq(objectiveTable.labId, authorized.lab.id),
+      ),
+    );
+  revalidatePath(
+    `/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}`,
+  );
+}
+
+export async function saveAssertionAction(
+  _previousState: LabContentActionState,
+  formData: FormData,
+): Promise<LabContentActionState> {
+  const itemId = formData.get("id");
+  const parsed = z
+    .object({
+      command: z.string().trim().min(1, "O comando é obrigatório."),
+      expect: z.string().optional(),
+      expectedOutput: z.string().optional(),
+      id: z.coerce.number().int().positive().optional(),
+      name: z.string().trim().min(1, "O nome é obrigatório."),
+      points: z.coerce.number().int().min(0).max(100),
+    })
+    .safeParse({
+      command: formData.get("command"),
+      expect: formData.get("expect") || undefined,
+      expectedOutput: formData.get("expectedOutput") || undefined,
+      id: itemId || undefined,
+      name: formData.get("name"),
+      points: formData.get("points"),
+    });
+  if (!parsed.success) {
+    return { errors: parsed.error.flatten().fieldErrors, success: false };
+  }
+  const authorized = await authorizeLabContent(formData, parsed.data.id);
+  if (!authorized.lab) return contentError("Laboratório não encontrado.");
+  const values = {
+    command: parsed.data.command,
+    expect: parsed.data.expect || null,
+    expectedOutput: parsed.data.expectedOutput || null,
+    labId: authorized.lab.id,
+    name: parsed.data.name,
+    points: parsed.data.points,
+  };
+  if (parsed.data.id) {
+    const [updated] = await database
+      .update(assertionTable)
+      .set(values)
+      .where(and(eq(assertionTable.id, parsed.data.id), eq(assertionTable.labId, authorized.lab.id)))
+      .returning();
+    if (!updated) return contentError("Teste não encontrado neste laboratório.");
+  } else {
+    await database.insert(assertionTable).values(values);
+  }
+  revalidatePath(`/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}/assertions`);
+  revalidatePath(`/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}`);
+  return { success: true };
+}
+
+export async function saveHintAction(
+  _previousState: LabContentActionState,
+  formData: FormData,
+): Promise<LabContentActionState> {
+  const itemId = formData.get("id");
+  const parsed = z
+    .object({
+      content: z.string().trim().min(1, "O conteúdo da dica é obrigatório."),
+      id: z.coerce.number().int().positive().optional(),
+      tier: z.coerce.number().int().min(1).max(3),
+      title: z.string().trim().min(1, "O título da dica é obrigatório."),
+    })
+    .safeParse({
+      content: formData.get("content"),
+      id: itemId || undefined,
+      tier: formData.get("tier"),
+      title: formData.get("title"),
+    });
+  if (!parsed.success) {
+    return { errors: parsed.error.flatten().fieldErrors, success: false };
+  }
+  const authorized = await authorizeLabContent(formData, parsed.data.id);
+  if (!authorized.lab) return contentError("Laboratório não encontrado.");
+  if (parsed.data.id) {
+    const [updated] = await database
+      .update(hintTable)
+      .set({
+        content: parsed.data.content,
+        tier: parsed.data.tier,
+        title: parsed.data.title,
+      })
+      .where(and(eq(hintTable.id, parsed.data.id), eq(hintTable.labId, authorized.lab.id)))
+      .returning();
+    if (!updated) return contentError("Dica não encontrada neste laboratório.");
+  } else {
+    await database.insert(hintTable).values({
+      content: parsed.data.content,
+      labId: authorized.lab.id,
+      tier: parsed.data.tier,
+      title: parsed.data.title,
+    });
+  }
+  revalidatePath(`/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}/hints`);
+  revalidatePath(`/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}`);
+  return { success: true };
+}
+
+export async function saveLearningObjectiveAction(
+  _previousState: LabContentActionState,
+  formData: FormData,
+): Promise<LabContentActionState> {
+  const parsed = z
+    .object({
+      description: z.string().trim().min(1, "A descrição é obrigatória."),
+      id: z.coerce.number().int().positive().optional(),
+      orderIndex: z.coerce.number().int().min(0).default(0),
+    })
+    .safeParse({
+      description: formData.get("description"),
+      id: formData.get("id") || undefined,
+      orderIndex: formData.get("orderIndex") || 0,
+    });
+  if (!parsed.success) {
+    return { errors: parsed.error.flatten().fieldErrors, success: false };
+  }
+  const authorized = await authorizeLabContent(formData);
+  if (!authorized.lab) return contentError("Laboratório não encontrado.");
+  if (parsed.data.id) {
+    const [updated] = await database
+      .update(objectiveTable)
+      .set({
+        description: parsed.data.description,
+        orderIndex: parsed.data.orderIndex,
+      })
+      .where(
+        and(
+          eq(objectiveTable.id, parsed.data.id),
+          eq(objectiveTable.labId, authorized.lab.id),
+        ),
+      )
+      .returning();
+    if (!updated) return contentError("Objetivo não encontrado neste laboratório.");
+  } else {
+    await database.insert(objectiveTable).values({
+      description: parsed.data.description,
+      labId: authorized.lab.id,
+      orderIndex: parsed.data.orderIndex,
+    });
+  }
+  revalidatePath(`/organizations/courses/${authorized.context.courseId}/lessons/${authorized.context.lessonId}/labs/${authorized.lab.id}`);
+  return { success: true };
+}
+
+async function authorizeLabContent(
+  formData: FormData,
+  itemId?: number,
+) {
+  const headers = await nextHeaders();
+  const session = await auth.api.getSession({ headers });
+  if (!session) unauthorized();
+  const organization = await auth.api.getOrganization({ headers });
+  if (!organization) unauthorized();
+  const { role } = await auth.api.getActiveMemberRole({ headers });
+  if (
+    role !== "owner" &&
+    role !== "admin" &&
+    session.user.role !== "admin"
+  ) {
+    forbidden();
+  }
+
+  const context = labContentContext.parse({
+    courseId: formData.get("courseId"),
+    labId: formData.get("labId"),
+    lessonId: formData.get("lessonId"),
+  });
+  const [lab] = await database
+    .select({ id: labTable.id })
+    .from(labTable)
+    .innerJoin(lessonTable, eq(lessonTable.id, labTable.lessonId))
+    .innerJoin(courseTable, eq(courseTable.id, lessonTable.courseId))
+    .where(
+      and(
+        eq(labTable.id, context.labId),
+        eq(lessonTable.id, context.lessonId),
+        eq(courseTable.id, context.courseId),
+        eq(courseTable.organizationId, organization.id),
+      ),
+    );
+  if (!lab || (itemId !== undefined && itemId <= 0)) {
+    return { context, lab: null };
+  }
+  return { context, lab };
+}
+
+function contentError(message: string): LabContentActionState {
+  return { errors: { form: [message] }, success: false };
 }

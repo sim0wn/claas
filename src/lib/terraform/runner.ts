@@ -1,8 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
-import { exec } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import type { CostEstimate } from "@/lib/cost/types";
 
@@ -28,7 +26,7 @@ import type {
   TerraformRunResult,
 } from "./types";
 
-const execAsync = promisify(exec);
+import { getTerraformExecutor } from "./executor";
 
 export async function appendDeploymentLog(
   deploymentId: number,
@@ -77,15 +75,24 @@ export async function estimateTerraformDeploymentCost(
     ...process.env,
     ...buildCredentialEnv(record.CloudCredential),
   };
-  await execAsync("terraform init -no-color", { cwd: workspaceDir, env });
-  await execAsync("terraform plan -no-color -out=tfplan", {
-    cwd: workspaceDir,
+  const executor = getTerraformExecutor();
+  await executeTerraformCommand("terraform init -no-color", {
+    deploymentId,
     env,
+    executor,
+    workspaceDir,
   });
-  const { stdout } = await execAsync("terraform show -json tfplan", {
-    cwd: workspaceDir,
+  await executeTerraformCommand("terraform plan -no-color -out=tfplan", {
+    deploymentId,
     env,
-    maxBuffer: 20 * 1024 * 1024,
+    executor,
+    workspaceDir,
+  });
+  const { stdout } = await executeTerraformCommand("terraform show -json tfplan", {
+    deploymentId,
+    env,
+    executor,
+    workspaceDir,
   });
   const resources = parseTerraformPlanResources(JSON.parse(stdout));
   if (record.CloudCredential?.provider !== "aws") return null;
@@ -369,12 +376,15 @@ export async function runTerraformApply(
     );
   }
 
-  const hasTerraform = await checkTerraformInstalled();
+  const executor = getTerraformExecutor();
+  const hasTerraform = await checkTerraformInstalled(executor);
 
   if (!hasTerraform) {
     await log(
       "init",
-      "Terraform executable was not found on the deployment host.",
+      executor.kind === "vercel"
+        ? "Terraform remoto não está configurado na Vercel."
+        : "Terraform executable was not found on the deployment host.",
       "error",
     );
     await database
@@ -382,7 +392,10 @@ export async function runTerraformApply(
       .set({ status: "failed" })
       .where(eq(deploymentTable.id, deploymentId));
     return {
-      error: "Terraform não está instalado no host de execução.",
+      error:
+        executor.kind === "vercel"
+          ? "Executor Terraform remoto não configurado na Vercel. Defina TERRAFORM_EXECUTOR_URL."
+          : "Terraform não está instalado no host de execução.",
       events,
       status: "failed",
       success: false,
@@ -394,26 +407,23 @@ export async function runTerraformApply(
 
   try {
     await log("init", "Executing: terraform init -no-color");
-    const { stderr: initErr, stdout: initOut } = await execAsync(
+    const { stderr: initErr, stdout: initOut } = await executeTerraformCommand(
       "terraform init -no-color",
-      {
-        cwd: workspaceDir,
-        env: execEnv,
-      },
+      { deploymentId, env: execEnv, executor, workspaceDir },
     );
     await log("init", summarizeTerraformOutput(initOut || initErr), "success");
 
     await log("plan", "Executing: terraform plan -no-color");
-    const { stderr: planErr, stdout: planOut } = await execAsync(
+    const { stderr: planErr, stdout: planOut } = await executeTerraformCommand(
       "terraform plan -no-color",
-      { cwd: workspaceDir, env: execEnv },
+      { deploymentId, env: execEnv, executor, workspaceDir },
     );
     await log("plan", summarizeTerraformOutput(planOut || planErr), "success");
 
     await log("apply", "Executing: terraform apply -auto-approve -no-color");
-    const { stderr: applyErr, stdout: applyOut } = await execAsync(
+    const { stderr: applyErr, stdout: applyOut } = await executeTerraformCommand(
       "terraform apply -auto-approve -no-color",
-      { cwd: workspaceDir, env: execEnv },
+      { deploymentId, env: execEnv, executor, workspaceDir },
     );
     await log(
       "apply",
@@ -421,9 +431,9 @@ export async function runTerraformApply(
       "success",
     );
 
-    const { stderr: outputErr, stdout: outJson } = await execAsync(
+    const { stderr: outputErr, stdout: outJson } = await executeTerraformCommand(
       "terraform output -json",
-      { cwd: workspaceDir, env: execEnv },
+      { deploymentId, env: execEnv, executor, workspaceDir },
     );
     const outputRecords = parseTerraformOutputs(outJson);
     const outputs = Object.fromEntries(
@@ -529,12 +539,15 @@ export async function runTerraformDestroy(
     "warning",
   );
 
-  const hasTerraform = await checkTerraformInstalled();
+  const executor = getTerraformExecutor();
+  const hasTerraform = await checkTerraformInstalled(executor);
 
   if (!hasTerraform) {
     await log(
       "destroy",
-      "Terraform executable was not found on the deployment host.",
+      executor.kind === "vercel"
+        ? "Terraform remoto não está configurado na Vercel."
+        : "Terraform executable was not found on the deployment host.",
       "error",
     );
     await database
@@ -542,7 +555,10 @@ export async function runTerraformDestroy(
       .set({ status: "failed" })
       .where(eq(deploymentTable.id, deploymentId));
     return {
-      error: "Terraform não está instalado no host de execução.",
+      error:
+        executor.kind === "vercel"
+          ? "Executor Terraform remoto não configurado na Vercel. Defina TERRAFORM_EXECUTOR_URL."
+          : "Terraform não está instalado no host de execução.",
       events,
       status: "failed",
       success: false,
@@ -587,9 +603,11 @@ export async function runTerraformDestroy(
     }
 
     try {
-      await execAsync("terraform destroy -auto-approve -no-color", {
-        cwd: workspaceDir,
+      await executeTerraformCommand("terraform destroy -auto-approve -no-color", {
+        deploymentId,
         env: execEnv,
+        executor,
+        workspaceDir,
       });
       await log(
         "destroy",
@@ -690,13 +708,31 @@ function buildCredentialEnv(
   }
 }
 
-async function checkTerraformInstalled(): Promise<boolean> {
+async function checkTerraformInstalled(
+  executor: ReturnType<typeof getTerraformExecutor>,
+): Promise<boolean> {
+  if (executor.kind === "vercel") return executor.configured;
   try {
-    await execAsync("terraform version");
+    await executor.execute("terraform version", {
+      env: process.env,
+      workspaceDir: process.cwd(),
+    });
     return true;
   } catch {
     return false;
   }
+}
+
+async function executeTerraformCommand(
+  command: string,
+  input: {
+    deploymentId: number;
+    env: NodeJS.ProcessEnv;
+    executor: ReturnType<typeof getTerraformExecutor>;
+    workspaceDir: string;
+  },
+) {
+  return input.executor.execute(command, input);
 }
 
 function parseTerraformOutputs(raw: string): TerraformOutputRecord[] {

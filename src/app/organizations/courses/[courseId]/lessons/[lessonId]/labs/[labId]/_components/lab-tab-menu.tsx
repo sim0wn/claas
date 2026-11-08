@@ -4,7 +4,6 @@ import {
   Lightbulb,
   ListChecks,
   MessageSquare,
-  Send,
   Sparkles,
   TerminalIcon,
 } from "lucide-react";
@@ -75,17 +74,6 @@ export function LabTabMenu({
           value="hints"
         >
           <Lightbulb className="mr-1.5 size-3.5" /> Dicas
-        </TabsTrigger>
-        <TabsTrigger
-          nativeButton={false}
-          render={
-            <Link
-              href={`/organizations/courses/${courseId}/lessons/${lessonId}/labs/${labId}/submission`}
-            />
-          }
-          value="submission"
-        >
-          <Send className="mr-1.5 size-3.5" /> Submissão
         </TabsTrigger>
         <TabsTrigger
           nativeButton={false}

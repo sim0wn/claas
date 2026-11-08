@@ -1,6 +1,6 @@
 "use client";
 
-import { PlayIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
+import { PlayIcon, RefreshCwIcon, SendIcon, SquareIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,8 @@ import {
   type DeployLabState,
   restartDeploymentAction,
   type RestartDeploymentState,
+  submitLabAction,
+  type SubmitLabState,
   terminateDeploymentAction,
   type TerminateDeploymentState,
 } from "@/actions";
@@ -22,6 +24,7 @@ import {
   ItemDescription,
   ItemFooter,
   ItemTitle,
+  Textarea,
   Trace,
   TraceLine,
   TraceTitle,
@@ -49,11 +52,18 @@ type DeploymentInfoActionsProps = {
   }>;
   organizationId: string;
   outputs: Array<{ key: string; value: unknown }>;
+  submission: null | {
+    feedbackNotes: null | string;
+    reflectionNotes: null | string;
+    score: number;
+    status: string;
+  };
 };
 
 const initialDeployState: DeployLabState = {};
 const initialRestartState: RestartDeploymentState = {};
 const initialTerminateState: TerminateDeploymentState = {};
+const initialSubmitState: SubmitLabState = { success: false };
 
 export function DeploymentInfoActions({
   courseId,
@@ -63,6 +73,7 @@ export function DeploymentInfoActions({
   logs,
   organizationId,
   outputs,
+  submission,
 }: DeploymentInfoActionsProps) {
   const router = useRouter();
   const [deployState, deployFormAction, deployPending] = useActionState(
@@ -75,6 +86,10 @@ export function DeploymentInfoActions({
   );
   const [terminateState, terminateFormAction, terminatePending] =
     useActionState(terminateDeploymentAction, initialTerminateState);
+  const [submitState, submitFormAction, submitPending] = useActionState(
+    submitLabAction.bind(null, labId, organizationId),
+    initialSubmitState,
+  );
 
   useEffect(() => {
     const state = deployState.success
@@ -83,12 +98,16 @@ export function DeploymentInfoActions({
         ? restartState
         : terminateState.success
           ? terminateState
-          : null;
+          : submitState.success
+            ? submitState
+            : null;
 
     if (state) {
       toast.success(
-        state.status === "destroyed"
+        "status" in state && state.status === "destroyed"
           ? "Ambiente encerrado."
+          : "success" in state && !("status" in state)
+            ? "Laboratório enviado para avaliação."
           : "Operação de deployment concluída.",
       );
       router.refresh();
@@ -96,19 +115,23 @@ export function DeploymentInfoActions({
     }
 
     const error =
-      deployState.error || restartState.error || terminateState.error;
+      deployState.error ||
+      restartState.error ||
+      terminateState.error ||
+      submitState.error ||
+      Object.values(submitState.errors ?? {}).flat()[0];
     if (error) toast.error(error);
-  }, [deployState, restartState, terminateState, router]);
+  }, [deployState, restartState, submitState, terminateState, router]);
 
-  const actionPending = deployPending || restartPending || terminatePending;
-  const deploymentIsActive =
-    deployment?.status === "running" || deployment?.status === "provisioning";
+  const actionPending =
+    deployPending || restartPending || terminatePending || submitPending;
+  const deploymentIsRunning = deployment?.status === "running";
 
   const deploymentFields = (
     <input name="courseId" type="hidden" value={courseId} />
   );
 
-  if (!deploymentIsActive) {
+  if (!deploymentIsRunning) {
     return (
       <Item>
         <ItemContent>
@@ -224,6 +247,39 @@ export function DeploymentInfoActions({
           </form>
         </ButtonGroup>
       </ItemActions>
+      <ItemFooter className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <ItemTitle>Submissão</ItemTitle>
+            <ItemDescription>
+              As assertions serão executadas no ambiente ativo no envio.
+            </ItemDescription>
+          </div>
+          {submission && (
+            <span className="text-sm text-muted-foreground">
+              {submission.score}/100 · {submission.status}
+            </span>
+          )}
+        </div>
+        {submission?.feedbackNotes && (
+          <p className="rounded-md border bg-muted/40 p-3 text-sm">
+            {submission.feedbackNotes}
+          </p>
+        )}
+        <form action={submitFormAction} className="space-y-2">
+          <Textarea
+            defaultValue={submission?.reflectionNotes ?? ""}
+            name="reflectionNotes"
+            placeholder="Descreva como você configurou a infraestrutura e o que aprendeu..."
+            required
+            rows={4}
+          />
+          <Button disabled={actionPending} type="submit">
+            <SendIcon />
+            {submitPending ? "Executando assertions..." : "Enviar laboratório"}
+          </Button>
+        </form>
+      </ItemFooter>
       {logs.length > 0 && <DeploymentLogs logs={logs} />}
     </Item>
   );

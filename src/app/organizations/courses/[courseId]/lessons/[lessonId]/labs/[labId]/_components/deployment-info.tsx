@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { headers as nextHeaders } from "next/headers";
 import { notFound } from "next/navigation";
 
@@ -7,6 +7,7 @@ import {
   deploymentLog as deploymentLogTable,
   deploymentOutput as deploymentOutputTable,
   deployment as deploymentTable,
+  labSubmission as labSubmissionTable,
   lab as labTable,
   member as memberTable,
 } from "@/schema";
@@ -69,6 +70,24 @@ export async function DeploymentInfo({
           .where(eq(deploymentOutputTable.deploymentId, deploymentRecord.id)),
       ])
     : [[], []];
+  const [submission] = member
+    ? await database
+        .select({
+          feedbackNotes: labSubmissionTable.feedbackNotes,
+          reflectionNotes: labSubmissionTable.reflectionNotes,
+          score: labSubmissionTable.score,
+          status: labSubmissionTable.status,
+        })
+        .from(labSubmissionTable)
+        .where(
+          and(
+            eq(labSubmissionTable.labId, labId),
+            eq(labSubmissionTable.memberId, member.id),
+          ),
+        )
+        .orderBy(desc(labSubmissionTable.updatedAt))
+        .limit(1)
+    : [];
 
   return (
     <DeploymentInfoActions
@@ -102,6 +121,16 @@ export async function DeploymentInfo({
           key: output.key,
           value: output.value,
         }))}
+      submission={
+        submission
+          ? {
+              feedbackNotes: submission.feedbackNotes,
+              reflectionNotes: submission.reflectionNotes,
+              score: submission.score,
+              status: submission.status,
+            }
+          : null
+      }
     />
   );
 }

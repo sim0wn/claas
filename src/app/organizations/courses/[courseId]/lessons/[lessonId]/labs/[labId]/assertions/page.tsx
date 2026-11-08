@@ -1,10 +1,13 @@
 import { and, desc, eq } from "drizzle-orm";
 import { CheckCircle, XCircle } from "lucide-react";
 import { headers as nextHeaders } from "next/headers";
+import { notFound, unauthorized } from "next/navigation";
 import * as z from "zod";
 
+import { deleteAssertionAction } from "@/actions";
 import {
   Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
@@ -26,21 +29,53 @@ import {
 import { auth, database } from "@/lib";
 import {
   assertion as assertionTable,
+  course as courseTable,
   evaluation as evaluationTable,
   labSubmission as labSubmissionTable,
+  lab as labTable,
+  lesson as lessonTable,
 } from "@/schema";
+
+import { AssertionFormDialog } from "../_components/assertion-form-dialog";
 
 export default async function AssertionsPage({
   params,
 }: {
-  params: Promise<{ labId: string }>;
+  params: Promise<{ courseId: string; labId: string; lessonId: string }>;
 }) {
   const awaitedParams = await params;
   const headers = await nextHeaders();
-  const { labId } = z
-    .object({ labId: z.string().transform(Number) })
+  const { courseId, labId, lessonId } = z
+    .object({
+      courseId: z.uuid(),
+      labId: z.string().transform(Number),
+      lessonId: z.string().transform(Number),
+    })
     .parse(awaitedParams);
+  const session = await auth.api.getSession({ headers });
+  if (!session) unauthorized();
+  const organization = await auth.api.getOrganization({ headers });
+  if (!organization) notFound();
   const member = await auth.api.getActiveMember({ headers });
+  if (!member) unauthorized();
+  const isStaff =
+    member.role === "owner" ||
+    member.role === "admin" ||
+    session.user.role === "admin";
+  const [lab] = await database
+    .select({ id: labTable.id })
+    .from(labTable)
+    .innerJoin(lessonTable, eq(lessonTable.id, labTable.lessonId))
+    .innerJoin(courseTable, eq(courseTable.id, lessonTable.courseId))
+    .where(
+      and(
+        eq(labTable.id, labId),
+        eq(lessonTable.id, lessonId),
+        eq(courseTable.id, courseId),
+        eq(courseTable.organizationId, organization.id),
+      ),
+    );
+  if (!lab) notFound();
   const assertions = await database
     .select()
     .from(assertionTable)
@@ -48,7 +83,7 @@ export default async function AssertionsPage({
       evaluationTable,
       eq(evaluationTable.assertionId, assertionTable.id),
     )
-    .where(eq(assertionTable.labId, labId));
+    .where(eq(assertionTable.labId, lab.id));
   const [currentSubmission] = await database
     .select()
     .from(labSubmissionTable)
@@ -67,6 +102,13 @@ export default async function AssertionsPage({
         <CardDescription>
           <i>Scripts</i> executados para avaliar o progresso no laboratório.
         </CardDescription>
+        {isStaff && (
+          <AssertionFormDialog
+            courseId={courseId}
+            labId={lab.id}
+            lessonId={lessonId}
+          />
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         {currentSubmission?.score !== undefined && (
@@ -111,7 +153,28 @@ export default async function AssertionsPage({
                     </Trace>
                   </ItemDescription>
                 </ItemContent>
-                <ItemActions>{Assertion.points} pontos</ItemActions>
+                <ItemActions>
+                  {isStaff ? (
+                    <>
+                      <AssertionFormDialog
+                        assertion={Assertion}
+                        courseId={courseId}
+                        labId={lab.id}
+                        lessonId={lessonId}
+                      />
+                      <form action={deleteAssertionAction}>
+                        <input name="courseId" type="hidden" value={courseId} />
+                        <input name="labId" type="hidden" value={lab.id} />
+                        <input name="lessonId" type="hidden" value={lessonId} />
+                        <input name="id" type="hidden" value={Assertion.id} />
+                        <Button type="submit" variant="destructive">
+                          Excluir
+                        </Button>
+                      </form>
+                    </>
+                  ) : null}
+                  {Assertion.points} pontos
+                </ItemActions>
               </Item>
             );
           })}

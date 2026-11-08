@@ -7,14 +7,19 @@ import {
   ListChecks,
 } from "lucide-react";
 import { headers as nextHeaders } from "next/headers";
-import { notFound, unauthorized } from "next/navigation";
+import { forbidden, notFound, unauthorized } from "next/navigation";
+import { ReactNode } from "react";
 import * as z from "zod";
 
+import { deleteLearningObjectiveAction } from "@/actions";
 import {
   Badge,
+  Button,
   Card,
+  CardAction,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
   Item,
@@ -27,6 +32,7 @@ import {
 import { auth, database } from "@/lib";
 import {
   assertion as assertionTable,
+  cloudCredential as cloudCredentialTable,
   course as courseTable,
   deployment as deploymentTable,
   enrollment as enrollmentTable,
@@ -39,7 +45,9 @@ import {
   user as userTable,
 } from "@/schema";
 
+import { EditLabDialog } from "../../_components/edit-lab-dialog";
 import { InstructorOversight } from "./_components/instructor-oversight";
+import { LearningObjectiveFormDialog } from "./_components/learning-objective-form-dialog";
 
 export default async function LabOverviewPage({
   params,
@@ -58,7 +66,7 @@ export default async function LabOverviewPage({
   if (!activeOrganization) notFound();
 
   const member = await auth.api.getActiveMember({ headers });
-  if (!member) unauthorized();
+  if (!member) forbidden();
 
   const parsedParams = z
     .object({
@@ -70,6 +78,9 @@ export default async function LabOverviewPage({
 
   const labRecords = await database
     .select({
+      blueprint: labTable.blueprint,
+      bootstrap: labTable.bootstrap,
+      cloudCredentialId: labTable.cloudCredentialId,
       courseDescription: courseTable.description,
       courseId: courseTable.id,
       courseTitle: courseTable.title,
@@ -94,9 +105,9 @@ export default async function LabOverviewPage({
         eq(courseTable.organizationId, activeOrganization.id),
       ),
     );
+  if (labRecords.length === 0) notFound();
 
-  const lab = labRecords[0];
-  if (!lab) notFound();
+  const [lab] = labRecords;
 
   const [
     objectives,
@@ -175,46 +186,94 @@ export default async function LabOverviewPage({
         <SummaryCard
           icon={<FlaskConical className="size-4" />}
           label="Ambiente"
-          value={formatDeploymentStatus(deploymentStatus)}
-        />
+        >
+          {formatDeploymentStatus(deploymentStatus)}
+        </SummaryCard>
         <SummaryCard
           icon={<CheckCircle2 className="size-4" />}
           label="Pontuação"
-          value={`${score}/100`}
-        />
+        >
+          {`${score}/100`}
+        </SummaryCard>
         <SummaryCard
           icon={<ListChecks className="size-4" />}
           label="Validações"
-          value={`${completedAssertions}/${assertions.length}`}
-        />
+        >
+          {`${completedAssertions}/${assertions.length}`}
+        </SummaryCard>
         <SummaryCard
           icon={<Clock3 className="size-4" />}
           label="Duração prevista"
-          value={`${lab.ttlMinutes} min`}
-        />
+        >
+          {`${lab.ttlMinutes} min`}
+        </SummaryCard>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.6fr)]">
         <Card>
           <CardHeader>
-            <CardTitle>{lab.title}</CardTitle>
+            <CardTitle>Objetivos de aprendizagem</CardTitle>
             <CardDescription>
-              {lab.description ||
-                "Conclua os objetivos, execute as validações e envie sua reflexão."}
+              O que você deverá conseguir realizar neste laboratório.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="secondary">{lab.difficulty}</Badge>
-              <Badge variant="outline">
-                {lab.isShared
-                  ? "Ambiente compartilhado"
-                  : "Ambiente individual"}
-              </Badge>
-              <Badge variant="outline">
-                {lab.courseTitle} · {lab.lessonTitle}
-              </Badge>
-            </div>
+          <CardContent>
+            {objectives.length > 0 ? (
+              <ItemGroup>
+                {objectives.map((objective) => (
+                  <Item key={objective.id}>
+                    <ItemMedia variant="icon">
+                      <CheckCircle2 className="size-4" />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>{objective.description}</ItemTitle>
+                    </ItemContent>
+                    {isStaff && (
+                      <div className="flex items-center gap-2">
+                        <LearningObjectiveFormDialog
+                          courseId={lab.courseId}
+                          labId={lab.id}
+                          lessonId={lab.lessonId}
+                          objective={objective}
+                        />
+                        <form action={deleteLearningObjectiveAction}>
+                          <input
+                            name="courseId"
+                            type="hidden"
+                            value={lab.courseId}
+                          />
+                          <input name="labId" type="hidden" value={lab.id} />
+                          <input
+                            name="lessonId"
+                            type="hidden"
+                            value={lab.lessonId}
+                          />
+                          <input name="id" type="hidden" value={objective.id} />
+                          <Button size="sm" type="submit" variant="destructive">
+                            Excluir
+                          </Button>
+                        </form>
+                      </div>
+                    )}
+                  </Item>
+                ))}
+              </ItemGroup>
+            ) : (
+              <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                Os objetivos deste laboratório ainda não foram configurados.
+              </p>
+            )}
+            {/* <div className="flex flex-wrap gap-2"> */}
+            {/*   <Badge variant="secondary">{lab.difficulty}</Badge> */}
+            {/*   <Badge variant="outline"> */}
+            {/*     {lab.isShared */}
+            {/*       ? "Ambiente compartilhado" */}
+            {/*       : "Ambiente individual"} */}
+            {/*   </Badge> */}
+            {/*   <Badge variant="outline"> */}
+            {/*     {lab.courseTitle} · {lab.lessonTitle} */}
+            {/*   </Badge> */}
+            {/* </div> */}
 
             {currentSubmission && (
               <div className="space-y-2">
@@ -228,31 +287,20 @@ export default async function LabOverviewPage({
 
             <section className="space-y-3">
               <div>
-                <h2 className="font-semibold">Objetivos de aprendizagem</h2>
-                <p className="text-sm text-muted-foreground">
-                  O que você deverá conseguir realizar neste laboratório.
-                </p>
+                <h2 className="font-semibold"></h2>
+                <p className="text-sm text-muted-foreground"></p>
               </div>
-              {objectives.length > 0 ? (
-                <ItemGroup>
-                  {objectives.map((objective) => (
-                    <Item key={objective.id}>
-                      <ItemMedia variant="icon">
-                        <CheckCircle2 className="size-4" />
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle>{objective.description}</ItemTitle>
-                      </ItemContent>
-                    </Item>
-                  ))}
-                </ItemGroup>
-              ) : (
-                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                  Os objetivos deste laboratório ainda não foram configurados.
-                </p>
-              )}
             </section>
           </CardContent>
+          <CardFooter className="self-end">
+            {isStaff && (
+              <LearningObjectiveFormDialog
+                courseId={lab.courseId}
+                labId={lab.id}
+                lessonId={lab.lessonId}
+              />
+            )}
+          </CardFooter>
         </Card>
 
         <Card>
@@ -422,13 +470,13 @@ function ResourceRow({
 }
 
 function SummaryCard({
+  children,
   icon,
   label,
-  value,
 }: {
-  icon: React.ReactNode;
+  children: ReactNode;
+  icon: ReactNode;
   label: string;
-  value: string;
 }) {
   return (
     <Card>
@@ -436,7 +484,7 @@ function SummaryCard({
         <div className="rounded-lg bg-primary/10 p-2 text-primary">{icon}</div>
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="truncate font-semibold">{value}</p>
+          <p className="truncate font-semibold text-center">{children}</p>
         </div>
       </CardContent>
     </Card>

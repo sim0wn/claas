@@ -150,3 +150,25 @@ bun dev
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+
+## Terraform execution
+
+Terraform execution is selected explicitly by `process.env.VERCEL === "1"`:
+
+- Local development uses the installed `terraform` executable and
+  `TERRAFORM_WORKSPACE_DIR` (default `/tmp/claas-deployments`).
+- Vercel uses a remote executor adapter. Set `TERRAFORM_EXECUTOR_URL` to a
+  trusted HTTPS endpoint and optionally `TERRAFORM_EXECUTOR_TOKEN` for bearer
+  authentication. If `VERCEL=1` and the URL is missing, deploy, cost
+  estimation, and destroy fail explicitly; they never fall back to a local
+  executable.
+
+The remote endpoint receives `POST` JSON with `deploymentId`, a Terraform
+`command`, provider Terraform environment variables, and workspace files as
+base64 strings (`main.tf`, `bootstrap.sh`, and any persisted state). It must
+keep a workspace keyed by `deploymentId`, execute the command, and return
+`{ "stdout": string, "stderr": string }`. This contract is an adapter boundary
+for a separately deployed Terraform runner (for example a Sandbox, queue
+worker, or workflow); this repository does not pretend to provide that
+infrastructure or its credentials. The blueprint continues to reference
+`bootstrap.sh`, so the bootstrap file is transferred with the workspace.

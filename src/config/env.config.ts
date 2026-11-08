@@ -8,6 +8,8 @@ const envSchema = z.object({
   BETTER_AUTH_URL: z.url().default("http://127.0.0.1:3000"),
   DATABASE_URL: z.url(),
   RESEND_API_KEY: z.string().optional(),
+  TERRAFORM_EXECUTOR_TOKEN: z.string().optional(),
+  TERRAFORM_EXECUTOR_URL: z.url().optional(),
   TERRAFORM_WORKSPACE_DIR: z.string().default("/tmp/claas-deployments"),
 });
 

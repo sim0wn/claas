@@ -1,10 +1,10 @@
 import { and, asc, eq, isNull, or } from "drizzle-orm";
 import { EyeIcon, Lightbulb } from "lucide-react";
 import { headers as nextHeaders } from "next/headers";
-import { unauthorized } from "next/navigation";
+import { notFound, unauthorized } from "next/navigation";
 import * as z from "zod";
 
-import { hintViewAction } from "@/actions";
+import { deleteHintAction, hintViewAction } from "@/actions";
 import {
   Badge,
   Button,
@@ -33,6 +33,8 @@ import {
   member as memberTable,
 } from "@/schema";
 
+import { HintFormDialog } from "../_components/hint-form-dialog";
+
 export default async function HintsPage({
   params,
 }: {
@@ -52,29 +54,52 @@ export default async function HintsPage({
 
   if (!session) unauthorized();
 
+  const organization = await auth.api.getOrganization({ headers });
+  if (!organization) notFound();
   const member = await auth.api.getActiveMember({ headers });
+  if (!member) unauthorized();
+  const isStaff =
+    member.role === "owner" ||
+    member.role === "admin" ||
+    session.user.role === "admin";
 
-  const hints = await database
-    .select()
-    .from(hintTable)
-    .innerJoin(labTable, eq(labTable.id, hintTable.labId))
+  const [lab] = await database
+    .select({ id: labTable.id })
+    .from(labTable)
     .innerJoin(lessonTable, eq(lessonTable.id, labTable.lessonId))
     .innerJoin(courseTable, eq(courseTable.id, lessonTable.courseId))
-    .leftJoin(hintViewTable, eq(hintViewTable.hintId, hintTable.id))
-    .leftJoin(
-      enrollmentTable,
-      eq(enrollmentTable.id, hintViewTable.enrollmentId),
-    )
-    .leftJoin(memberTable, eq(memberTable.id, enrollmentTable.memberId))
     .where(
       and(
         eq(labTable.id, labId),
-        eq(courseTable.id, courseId),
         eq(lessonTable.id, lessonId),
-        or(eq(memberTable.id, member.id), isNull(hintViewTable.id)),
+        eq(courseTable.id, courseId),
+        eq(courseTable.organizationId, organization.id),
       ),
-    )
-    .orderBy(asc(hintTable.tier));
+    );
+  if (!lab) notFound();
+
+  const hints = isStaff
+    ? await database
+        .select({ Hint: hintTable })
+        .from(hintTable)
+        .where(eq(hintTable.labId, lab.id))
+        .orderBy(asc(hintTable.tier))
+    : await database
+        .select()
+        .from(hintTable)
+        .leftJoin(hintViewTable, eq(hintViewTable.hintId, hintTable.id))
+        .leftJoin(
+          enrollmentTable,
+          eq(enrollmentTable.id, hintViewTable.enrollmentId),
+        )
+        .leftJoin(memberTable, eq(memberTable.id, enrollmentTable.memberId))
+        .where(
+          and(
+            eq(hintTable.labId, lab.id),
+            or(eq(memberTable.id, member.id), isNull(hintViewTable.id)),
+          ),
+        )
+        .orderBy(asc(hintTable.tier));
 
   return (
     <Card>
@@ -85,16 +110,27 @@ export default async function HintsPage({
           dicas são documentadas para auxiliar os instrutores a fornecerem
           orientações direcionadas.
         </CardDescription>
+        {isStaff && (
+        <HintFormDialog
+          courseId={courseId}
+          labId={lab.id}
+          lessonId={lessonId}
+        />
+        )}
       </CardHeader>
       <CardContent>
         <ItemGroup>
-          {hints.map(({ Course, Hint, HintView }) => {
-            const isUnlocked = HintView?.id === null;
+        {hints.map((item) => {
+          const hint = item.Hint;
+          const hintView = (
+            item as { HintView?: null | { id: null | number } }
+          ).HintView;
+          const isUnlocked = hintView?.id === null;
 
-            return (
+          return (
               <Item
                 className="rounded-lg border bg-card p-4 space-y-2 transition-all"
-                key={Hint.tier}
+                key={hint.id}
               >
                 <ItemMedia variant="icon">
                   <Lightbulb
@@ -104,10 +140,10 @@ export default async function HintsPage({
                   />
                 </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>{Hint.title}</ItemTitle>
+                  <ItemTitle>{hint.title}</ItemTitle>
                   <ItemDescription>
-                    {isUnlocked ? (
-                      Hint.content
+                    {isStaff || isUnlocked ? (
+                      hint.content
                     ) : (
                       <>
                         Clique em &quot;Revelar&quot; para desbloquear esta
@@ -117,7 +153,25 @@ export default async function HintsPage({
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  {isUnlocked ? (
+                  {isStaff ? (
+                    <>
+                      <HintFormDialog
+                        courseId={courseId}
+                        hint={hint}
+                        labId={lab.id}
+                        lessonId={lessonId}
+                      />
+                      <form action={deleteHintAction}>
+                        <input name="courseId" type="hidden" value={courseId} />
+                        <input name="labId" type="hidden" value={lab.id} />
+                        <input name="lessonId" type="hidden" value={lessonId} />
+                        <input name="id" type="hidden" value={hint.id} />
+                        <Button type="submit" variant="destructive">
+                          Excluir
+                        </Button>
+                      </form>
+                    </>
+                  ) : isUnlocked ? (
                     <Badge
                       className="text-emerald-600 border-emerald-500/30"
                       variant="outline"
@@ -126,12 +180,8 @@ export default async function HintsPage({
                     </Badge>
                   ) : (
                     <form action={hintViewAction}>
-                      <Input
-                        name="enrollmentId"
-                        type="hidden"
-                        value={Course.id}
-                      />
-                      <Input name="hintId" type="hidden" value={Hint.id} />
+                      <Input name="courseId" type="hidden" value={courseId} />
+                      <Input name="hintId" type="hidden" value={hint.id} />
                       <Button type="submit" variant="outline">
                         <EyeIcon /> Revelar
                       </Button>
