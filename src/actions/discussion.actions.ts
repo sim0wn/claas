@@ -13,6 +13,61 @@ import {
   createDiscussionThreadValidation,
 } from "@/validations";
 
+export async function createDiscussionCommentAction(
+  threadIdInput: string,
+  organizationId: string,
+  courseId: string,
+  lessonId: number,
+  labId: number,
+  formData: FormData,
+) {
+  const headers = await nextHeaders();
+  const session = await auth.api.getSession({ headers });
+  if (!session) unauthorized();
+
+  const currentMembers = await database
+    .select()
+    .from(member)
+    .where(
+      and(
+        eq(member.userId, session.user.id),
+        eq(member.organizationId, organizationId),
+      ),
+    );
+
+  const currentMember = currentMembers[0];
+
+  if (!currentMember) {
+    return { error: "Você precisa ser um membro para comentar.", success: false };
+  }
+
+  const rawData = {
+    content: formData.get("content"),
+    threadId: threadIdInput,
+  };
+
+  const parsed = createDiscussionCommentValidation.safeParse(rawData);
+  if (!parsed.success) {
+    return {
+      errors: parsed.error.flatten().fieldErrors,
+      success: false,
+    };
+  }
+
+  const { content, threadId } = parsed.data;
+
+  await database.insert(discussionComment).values({
+    content,
+    memberId: currentMember.id,
+    threadId,
+  });
+
+  revalidatePath(
+    `/organizations/${organizationId}/courses/${courseId}/lessons/${lessonId}/labs/${labId}`,
+  );
+  return { success: true };
+}
+
 export async function createDiscussionThreadAction(
   labIdInput: number,
   organizationId: string,
@@ -73,59 +128,4 @@ export async function createDiscussionThreadAction(
     success: true,
     threadId: newThread.id,
   };
-}
-
-export async function createDiscussionCommentAction(
-  threadIdInput: string,
-  organizationId: string,
-  courseId: string,
-  lessonId: number,
-  labId: number,
-  formData: FormData,
-) {
-  const headers = await nextHeaders();
-  const session = await auth.api.getSession({ headers });
-  if (!session) unauthorized();
-
-  const currentMembers = await database
-    .select()
-    .from(member)
-    .where(
-      and(
-        eq(member.userId, session.user.id),
-        eq(member.organizationId, organizationId),
-      ),
-    );
-
-  const currentMember = currentMembers[0];
-
-  if (!currentMember) {
-    return { error: "Você precisa ser um membro para comentar.", success: false };
-  }
-
-  const rawData = {
-    content: formData.get("content"),
-    threadId: threadIdInput,
-  };
-
-  const parsed = createDiscussionCommentValidation.safeParse(rawData);
-  if (!parsed.success) {
-    return {
-      errors: parsed.error.flatten().fieldErrors,
-      success: false,
-    };
-  }
-
-  const { content, threadId } = parsed.data;
-
-  await database.insert(discussionComment).values({
-    content,
-    memberId: currentMember.id,
-    threadId,
-  });
-
-  revalidatePath(
-    `/organizations/${organizationId}/courses/${courseId}/lessons/${lessonId}/labs/${labId}`,
-  );
-  return { success: true };
 }

@@ -8,4 +8,5 @@ export * from "./hint-view.actions";
 export * from "./invitation.actions";
 export * from "./lab.actions";
 export * from "./organization.actions";
+export * from "./personal-settings.actions";
 export * from "./terraform.actions";

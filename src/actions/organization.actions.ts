@@ -1,9 +1,9 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { forbidden } from "next/navigation";
+import { forbidden, unauthorized } from "next/navigation";
 import { ZodError } from "zod";
 
 import { auth } from "@/lib";
@@ -12,7 +12,13 @@ import { member, organization } from "@/schema";
 import {
   createOrganizationValidation,
   updateBudgetValidation,
+  updateOrganizationSettingsValidation,
 } from "@/validations";
+
+export type OrganizationSettingsActionState = {
+  errors?: Record<string, string[] | undefined>;
+  success?: boolean;
+};
 
 type State = { errors?: Record<string, string>; success?: boolean };
 
@@ -70,6 +76,13 @@ export async function updateBudgetAction(
     forbidden();
   }
 
+  const activeOrganization = await auth.api.getOrganization({
+    headers: reqHeaders,
+  });
+  if (!activeOrganization || activeOrganization.id !== organizationId) {
+    forbidden();
+  }
+
   const rawData = {
     maxConcurrentLabs: formData.get("maxConcurrentLabs"),
     monthlyBudget: formData.get("monthlyBudget"),
@@ -93,8 +106,78 @@ export async function updateBudgetAction(
     })
     .where(eq(organization.id, organizationId));
 
-  revalidatePath(`/organizations/${organizationId}`);
-  revalidatePath(`/organizations/${organizationId}/settings`);
+  revalidatePath("/organizations");
+  revalidatePath("/organizations/settings");
+
+  return { success: true };
+}
+
+export async function updateOrganizationSettingsAction(
+  _previousState: OrganizationSettingsActionState,
+  formData: FormData,
+): Promise<OrganizationSettingsActionState> {
+  const reqHeaders = await headers();
+  const session = await auth.api.getSession({ headers: reqHeaders });
+  if (!session) unauthorized();
+
+  const { role } = await auth.api.getActiveMemberRole({ headers: reqHeaders });
+  if (role !== "owner" && role !== "admin" && session.user.role !== "admin") {
+    forbidden();
+  }
+
+  const activeOrganization = await auth.api.getOrganization({
+    headers: reqHeaders,
+  });
+  if (!activeOrganization) unauthorized();
+
+  const parsed = updateOrganizationSettingsValidation.safeParse({
+    description: formData.get("description") || undefined,
+    maxConcurrentLabs: formData.get("maxConcurrentLabs"),
+    monthlyBudget: formData.get("monthlyBudget"),
+    name: formData.get("name"),
+    slug: formData.get("slug"),
+  });
+
+  if (!parsed.success) {
+    return {
+      errors: parsed.error.flatten().fieldErrors,
+      success: false,
+    };
+  }
+
+  const [organizationWithSlug] = await database
+    .select({ id: organization.id })
+    .from(organization)
+    .where(
+      and(
+        eq(organization.slug, parsed.data.slug),
+        ne(organization.id, activeOrganization.id),
+      ),
+    )
+    .limit(1);
+
+  if (organizationWithSlug) {
+    return {
+      errors: { slug: ["Este slug já está em uso."] },
+      success: false,
+    };
+  }
+
+  const [updatedOrganization] = await database
+    .update(organization)
+    .set(parsed.data)
+    .where(eq(organization.id, activeOrganization.id))
+    .returning({ id: organization.id });
+
+  if (!updatedOrganization) {
+    return {
+      errors: { form: ["Organização não encontrada."] },
+      success: false,
+    };
+  }
+
+  revalidatePath("/organizations");
+  revalidatePath("/organizations/settings");
 
   return { success: true };
 }

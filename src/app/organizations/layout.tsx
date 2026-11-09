@@ -1,4 +1,5 @@
-import { ChevronRight, School } from "lucide-react";
+import { cn } from "cn";
+import { ChevronRight, School, Settings2 } from "lucide-react";
 import { headers as nextHeaders } from "next/headers";
 import Link from "next/link";
 import { unauthorized } from "next/navigation";
@@ -7,7 +8,6 @@ import { ReactNode } from "react";
 import {
   Avatar,
   AvatarFallback,
-  Badge,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -19,16 +19,6 @@ import { auth } from "@/lib";
 
 import { SignOutButton } from "./_components/sign-out-button";
 import { UnsetOrganizationButton } from "./_components/unset-organization-button";
-
-const RoleBadge = ({ role }: { role?: null | string }) => {
-  if (!role) return null;
-  switch (role) {
-    case "admin":
-      return <Badge variant={"destructive"}>Administrador</Badge>;
-    default:
-      return <Badge variant={"default"}>Membro</Badge>;
-  }
-};
 
 export default async function OrganizationsLayout({
   children,
@@ -42,6 +32,8 @@ export default async function OrganizationsLayout({
 
   const currentOrganization = await auth.api.getOrganization({ headers });
   if (!currentOrganization) return children;
+
+  const { role } = await auth.api.getActiveMemberRole({ headers });
 
   return (
     <div className="flex min-h-screen flex-col bg-muted/20">
@@ -68,37 +60,50 @@ export default async function OrganizationsLayout({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <RoleBadge role={session.user.role} />
-
-          <DropdownMenu>
-            <DropdownMenuTrigger className="flex size-8 cursor-pointer items-center justify-center rounded-full outline-none hover:opacity-80">
-              <Avatar className="size-8">
-                <AvatarFallback className="bg-primary/10 text-xs font-semibold uppercase text-primary">
-                  {session?.user.name.substring(0, 2)}
-                </AvatarFallback>
-              </Avatar>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>
-                  <div className="flex flex-col space-y-1">
-                    <p className="text-sm font-medium leading-none">
-                      {session?.user.name}
-                    </p>
-                    <p className="text-xs leading-none text-muted-foreground">
-                      {session?.user.email}
-                    </p>
-                  </div>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <UnsetOrganizationButton />
-                <DropdownMenuSeparator />
-                <SignOutButton />
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger className="flex size-8 cursor-pointer items-center justify-center rounded-full outline-none hover:opacity-80">
+            <Avatar className="size-8">
+              <AvatarFallback
+                className={cn(
+                  "bg-primary/10 text-xs font-semibold uppercase text-primary",
+                  {
+                    "border-2 border-destructive":
+                      role === "owner" || role === "admin",
+                    "border-2 border-purple-600": session.user.role === "admin",
+                  },
+                )}
+              >
+                {session?.user.name.substring(0, 2)}
+              </AvatarFallback>
+            </Avatar>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>
+                <p>
+                  {session?.user.name} ({session?.user.email})
+                </p>
+                <p>
+                  {role === "owner"
+                    ? "Proprietário"
+                    : role === "admin"
+                      ? "Administrador"
+                      : "Membro"}
+                </p>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <UnsetOrganizationButton />
+              <Link
+                className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-muted"
+                href="/settings"
+              >
+                <Settings2 className="size-4" /> Configurações pessoais
+              </Link>
+              <DropdownMenuSeparator />
+              <SignOutButton />
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </header>
       {children}
     </div>

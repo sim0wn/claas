@@ -2,17 +2,19 @@
 
 import { LogOutIcon } from "lucide-react";
 
-import { signOutAction } from "@/actions";
 import { DropdownMenuItem } from "@/components/ui";
+import { authClient } from "@/lib/auth-client";
 
 export function SignOutButton() {
+  const signOutAction = async () => {
+    await authClient.signOut({ callbackURL: "/" });
+  };
   return (
     <DropdownMenuItem
-      className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
-      onSelect={signOutAction}
+      className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+      onClick={signOutAction}
     >
-      <LogOutIcon className="mr-2 size-4" />
-      <span>Sign Out</span>
+      <LogOutIcon className="mr-2 size-4" /> Encerrar sessão
     </DropdownMenuItem>
   );
 }

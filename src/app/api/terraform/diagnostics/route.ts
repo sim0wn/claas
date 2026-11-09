@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
-import { NextResponse } from "next/server";
 import { forbidden, unauthorized } from "next/navigation";
+import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auth } from "@/lib";

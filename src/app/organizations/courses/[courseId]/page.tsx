@@ -1,5 +1,11 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { ArrowLeft, BookOpen, Cloud, Play } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpenIcon,
+  Cloud,
+  FlaskConicalOffIcon,
+  Play,
+} from "lucide-react";
 import { headers as nextHeaders } from "next/headers";
 import Link from "next/link";
 import { notFound, unauthorized } from "next/navigation";
@@ -12,6 +18,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
   Empty,
@@ -57,8 +64,9 @@ export default async function CoursePage({
 
   const session = await auth.api.getSession({ headers });
   if (!session) unauthorized();
-  const currentOrganization = await auth.api.getFullOrganization({ headers });
-  if (!currentOrganization) notFound();
+
+  const activeOrganization = await auth.api.getFullOrganization({ headers });
+  if (!activeOrganization) notFound();
 
   const { role } = await auth.api.getActiveMemberRole({ headers });
 
@@ -68,7 +76,7 @@ export default async function CoursePage({
     .where(
       and(
         eq(courseTable.id, courseId),
-        eq(courseTable.organizationId, currentOrganization.id),
+        eq(courseTable.organizationId, activeOrganization.id),
       ),
     );
 
@@ -99,7 +107,7 @@ export default async function CoursePage({
     )
     .where(
       and(
-        eq(memberTable.organizationId, currentOrganization.id),
+        eq(memberTable.organizationId, activeOrganization.id),
         isNull(enrollmentTable.id),
       ),
     );
@@ -136,7 +144,7 @@ export default async function CoursePage({
       <Tabs className="w-full" defaultValue="curriculum">
         <TabsList>
           <TabsTrigger value="curriculum">
-            Lições e laboratórios ({lessons.length})
+            Lições ({lessons.length})
           </TabsTrigger>
           <TabsTrigger value="students">
             Alunos ({enrollments.length})
@@ -147,8 +155,8 @@ export default async function CoursePage({
           {lessons.length === 0 ? (
             <Empty>
               <EmptyHeader>
-                <EmptyMedia>
-                  <BookOpen className="size-6" />
+                <EmptyMedia variant="icon">
+                  <BookOpenIcon className="size-6" />
                 </EmptyMedia>
                 <EmptyTitle>Ainda não foi criada nenhuma lição</EmptyTitle>
                 <EmptyDescription>
@@ -161,7 +169,7 @@ export default async function CoursePage({
                   <CreateLessonDialog
                     courseId={course.id}
                     currentCount={0}
-                    organizationId={currentOrganization.id}
+                    organizationId={activeOrganization.id}
                   />
                 </EmptyContent>
               )}
@@ -195,11 +203,15 @@ export default async function CoursePage({
                     </Link>
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <LabList lessonId={lesson.id} />
-                  </div>
+                <CardContent>
+                  <LabList lessonId={lesson.id} />
                 </CardContent>
+                <CardFooter className="self-end">
+                  <CreateLessonDialog
+                    courseId={course.id}
+                    organizationId={activeOrganization.id}
+                  />
+                </CardFooter>
               </Card>
             ))
           )}
@@ -371,7 +383,7 @@ async function LabList({ lessonId }: { lessonId: number }) {
     <Empty>
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          {/* TODO: adicionar um ícone relacionado à listagem de laboratórios */}
+          <FlaskConicalOffIcon />
         </EmptyMedia>
         <EmptyTitle>Nenhum laboratório</EmptyTitle>
         <EmptyDescription>

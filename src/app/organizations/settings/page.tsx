@@ -3,9 +3,10 @@ import { headers as nextHeaders } from "next/headers";
 import { forbidden, notFound } from "next/navigation";
 
 import { auth, database } from "@/lib";
-import { cloudCredential } from "@/schema";
+import { cloudCredential, organization as organizationTable } from "@/schema";
 
 import { CloudCredentialManager } from "./_components/cloud-credential-manager";
+import { OrganizationSettingsForm } from "./_components/organization-settings-form";
 
 export default async function SettingsPage() {
   const headers = await nextHeaders();
@@ -18,6 +19,17 @@ export default async function SettingsPage() {
   if (session?.user.role !== "admin" && role !== "admin" && role !== "owner") {
     forbidden();
   }
+
+  const [organizationRecord] = await database
+    .select({
+      description: organizationTable.description,
+      maxConcurrentLabs: organizationTable.maxConcurrentLabs,
+      monthlyBudget: organizationTable.monthlyBudget,
+      name: organizationTable.name,
+      slug: organizationTable.slug,
+    })
+    .from(organizationTable)
+    .where(eq(organizationTable.id, organization.id));
 
   const cloudCredentials = await database
     .select({
@@ -42,6 +54,16 @@ export default async function SettingsPage() {
           </p>
         </div>
       </div>
+
+      <OrganizationSettingsForm
+        organization={{
+          description: organizationRecord?.description ?? "",
+          maxConcurrentLabs: organizationRecord?.maxConcurrentLabs ?? 20,
+          monthlyBudget: organizationRecord?.monthlyBudget ?? 1000,
+          name: organizationRecord?.name ?? organization.name,
+          slug: organizationRecord?.slug ?? organization.slug,
+        }}
+      />
 
       <CloudCredentialManager credentials={cloudCredentials} />
     </main>

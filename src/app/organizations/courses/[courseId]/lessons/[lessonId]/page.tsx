@@ -209,6 +209,7 @@ export default async function LessonPage({
                   <CardFooter>
                     <Button
                       className="w-full"
+                      nativeButton={false}
                       render={
                         <Link
                           href={`/organizations/courses/${course.id}/lessons/${lesson.id}/labs/${lab.id}`}

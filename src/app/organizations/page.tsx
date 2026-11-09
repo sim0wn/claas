@@ -161,7 +161,7 @@ export default async function OrganizationsPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Cursos</CardTitle>
@@ -198,102 +198,55 @@ export default async function OrganizationsPage() {
             Provedores configurados
           </CardFooter>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">Seu acesso</CardTitle>
-          </CardHeader>
-          <CardContent className="text-lg font-semibold">
-            {role === "owner"
-              ? "Proprietário"
-              : role === "admin"
-                ? "Administrador"
-                : "Membro"}
-          </CardContent>
-          <CardFooter className="text-xs text-muted-foreground">
-            {session.user.email}
-          </CardFooter>
-        </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Sobre a organização</CardTitle>
-            <CardDescription>
-              Informações gerais e limites configurados para o ambiente.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">Identificador</span>
-              <span className="font-medium">
-                {organizationRecord?.slug || "—"}
-              </span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">Orçamento mensal</span>
-              <span className="font-medium">
-                ${((organizationRecord?.monthlyBudget || 0) / 100).toFixed(2)}
-              </span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">Gasto confirmado</span>
-              <span className="font-medium">
-                ${((organizationRecord?.currentSpend || 0) / 100).toFixed(2)}
-              </span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">Reservado</span>
-              <span className="font-medium">
-                ${((organizationRecord?.reservedSpend || 0) / 100).toFixed(2)}
-              </span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-muted-foreground">
-                Laboratórios simultâneos
-              </span>
-              <span className="font-medium">
-                {organizationRecord?.maxConcurrentLabs || 0}
-              </span>
-            </div>
-            {organizationRecord?.description && (
-              <p className="border-t pt-3 text-muted-foreground">
-                {organizationRecord.description}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Atalhos</CardTitle>
-            <CardDescription>
-              Acesse rapidamente as áreas da organização.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2">
-            <Link
-              className={buttonVariants({ variant: "outline" })}
-              href="/organizations/courses"
-            >
-              <BookOpen className="mr-2 size-4" /> Gerenciar cursos
-            </Link>
-            <Link
-              className={buttonVariants({ variant: "outline" })}
-              href="/organizations/members"
-            >
-              <Users className="mr-2 size-4" /> Gerenciar membros
-            </Link>
-            {isStaff && (
-              <Link
-                className={buttonVariants({ variant: "outline" })}
-                href="/organizations/settings"
-              >
-                <Settings className="mr-2 size-4" /> Definições
-              </Link>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Sobre a organização</CardTitle>
+          <CardDescription>
+            Informações gerais e limites configurados para o ambiente.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <div className="flex justify-between gap-4">
+            <span className="text-muted-foreground">Identificador</span>
+            <span className="font-medium">
+              {organizationRecord?.slug || "—"}
+            </span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-muted-foreground">Orçamento mensal</span>
+            <span className="font-medium">
+              ${((organizationRecord?.monthlyBudget || 0) / 100).toFixed(2)}
+            </span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-muted-foreground">Gasto confirmado</span>
+            <span className="font-medium">
+              ${((organizationRecord?.currentSpend || 0) / 100).toFixed(2)}
+            </span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-muted-foreground">Reservado</span>
+            <span className="font-medium">
+              ${((organizationRecord?.reservedSpend || 0) / 100).toFixed(2)}
+            </span>
+          </div>
+          <div className="flex justify-between gap-4">
+            <span className="text-muted-foreground">
+              Laboratórios simultâneos
+            </span>
+            <span className="font-medium">
+              {organizationRecord?.maxConcurrentLabs || 0}
+            </span>
+          </div>
+          {organizationRecord?.description && (
+            <p className="border-t pt-3 text-muted-foreground">
+              {organizationRecord.description}
+            </p>
+          )}
+        </CardContent>
+      </Card>
     </main>
   );
 }
