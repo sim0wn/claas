@@ -13,10 +13,8 @@ import * as z from "zod";
 
 import { deleteLearningObjectiveAction } from "@/actions";
 import {
-  Badge,
   Button,
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -32,7 +30,6 @@ import {
 import { auth, database } from "@/lib";
 import {
   assertion as assertionTable,
-  cloudCredential as cloudCredentialTable,
   course as courseTable,
   deployment as deploymentTable,
   enrollment as enrollmentTable,
@@ -45,7 +42,6 @@ import {
   user as userTable,
 } from "@/schema";
 
-import { EditLabDialog } from "../../_components/edit-lab-dialog";
 import { InstructorOversight } from "./_components/instructor-oversight";
 import { LearningObjectiveFormDialog } from "./_components/learning-objective-form-dialog";
 
@@ -376,7 +372,6 @@ async function buildStudentOverview({
     database
       .select({
         deploymentId: deploymentTable.id,
-        ipAddress: deploymentTable.ipAddress,
         memberId: deploymentTable.memberId,
         status: deploymentTable.status,
         updatedAt: deploymentTable.updatedAt,
@@ -401,10 +396,8 @@ async function buildStudentOverview({
       (item) => item.memberId === student.id || item.memberId === null,
     );
     const submission = submissions.find((item) => item.memberId === student.id);
-
     return {
       deploymentId: deployment?.deploymentId,
-      ipAddress: deployment?.ipAddress,
       member: {
         id: student.id,
         user: {

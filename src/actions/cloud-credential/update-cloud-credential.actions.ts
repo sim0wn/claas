@@ -19,6 +19,8 @@ const updateCloudCredentialSchema = z.object({
   provider: z.enum(["aws", "gcp", "azure", "local"]),
   region: z.string().trim().min(1, "Informe a região."),
   secretKey: z.string().trim().optional(),
+  subscriptionId: z.string().trim().optional(),
+  tenantId: z.string().trim().optional(),
 });
 
 export async function updateCloudCredentialAction(
@@ -33,6 +35,8 @@ export async function updateCloudCredentialAction(
     provider: formData.get("provider"),
     region: formData.get("region"),
     secretKey: formData.get("secretKey") || undefined,
+    subscriptionId: formData.get("subscriptionId") || undefined,
+    tenantId: formData.get("tenantId") || undefined,
   });
 
   if (!parsed.success) {
@@ -46,6 +50,8 @@ export async function updateCloudCredentialAction(
     .select({
       accessKeyId: cloudCredential.accessKeyId,
       secretKey: cloudCredential.secretKey,
+      subscriptionId: cloudCredential.subscriptionId,
+      tenantId: cloudCredential.tenantId,
     })
     .from(cloudCredential)
     .where(
@@ -63,6 +69,24 @@ export async function updateCloudCredentialAction(
     };
   }
 
+  const tenantId =
+    parsed.data.tenantId ?? currentCredential[0].tenantId ?? undefined;
+  const subscriptionId =
+    parsed.data.subscriptionId ??
+    currentCredential[0].subscriptionId ??
+    undefined;
+  if (parsed.data.provider === "azure" && (!tenantId || !subscriptionId)) {
+    return {
+      errors: {
+        ...(!tenantId ? { tenantId: ["Informe o tenant ID do Azure."] } : {}),
+        ...(!subscriptionId
+          ? { subscriptionId: ["Informe o subscription ID do Azure."] }
+          : {}),
+      },
+      success: false,
+    };
+  }
+
   const [updatedCredential] = await database
     .update(cloudCredential)
     .set({
@@ -71,6 +95,8 @@ export async function updateCloudCredentialAction(
       provider: parsed.data.provider,
       region: parsed.data.region,
       secretKey: parsed.data.secretKey ?? currentCredential[0].secretKey,
+      subscriptionId,
+      tenantId,
       updatedAt: new Date(),
     })
     .where(

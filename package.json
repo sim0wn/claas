@@ -15,10 +15,12 @@
   "dependencies": {
     "@aws-sdk/client-pricing": "^3.1164.0",
     "@base-ui/react": "^1.9.0",
+    "@cdktf/hcl2json": "^0.21.0",
     "@hookform/resolvers": "^5.9.2",
     "@neondatabase/serverless": "^1.2.0",
     "@react-email/render": "^2.1.1",
     "@shadcn/react": "^0.3.1",
+    "@vercel/sandbox": "^5.1.0",
     "better-auth": "^1.7.10",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

@@ -157,18 +157,21 @@ Terraform execution is selected explicitly by `process.env.VERCEL === "1"`:
 
 - Local development uses the installed `terraform` executable and
   `TERRAFORM_WORKSPACE_DIR` (default `/tmp/claas-deployments`).
-- Vercel uses a remote executor adapter. Set `TERRAFORM_EXECUTOR_URL` to a
-  trusted HTTPS endpoint and optionally `TERRAFORM_EXECUTOR_TOKEN` for bearer
-  authentication. If `VERCEL=1` and the URL is missing, deploy, cost
-  estimation, and destroy fail explicitly; they never fall back to a local
-  executable.
+- Vercel uses the `@vercel/sandbox` SDK directly. The Vercel project must have
+  Sandbox enabled and provide its OIDC credentials. Set
+  `TERRAFORM_SANDBOX_IMAGE` to a Vercel Sandbox image with Terraform installed;
+  the universal image is used when this option is omitted.
 
-The remote endpoint receives `POST` JSON with `deploymentId`, a Terraform
-`command`, provider Terraform environment variables, and workspace files as
-base64 strings (`main.tf`, `bootstrap.sh`, and any persisted state). It must
-keep a workspace keyed by `deploymentId`, execute the command, and return
-`{ "stdout": string, "stderr": string }`. This contract is an adapter boundary
-for a separately deployed Terraform runner (for example a Sandbox, queue
-worker, or workflow); this repository does not pretend to provide that
-infrastructure or its credentials. The blueprint continues to reference
-`bootstrap.sh`, so the bootstrap file is transferred with the workspace.
+Each Vercel operation gets an isolated, non-persistent Sandbox. Terraform state
+is saved to the deployment record and restored for later plan/apply/destroy
+operations. The original blueprint remains unchanged in the database; HCL is
+converted to Terraform JSON in the temporary workspace so credential attributes
+can be added to the associated provider. Temporary credential-bearing files
+are removed before the workspace is closed. AWS, Google Cloud (`google`), and
+Azure (`azurerm`) provider credentials are supported; Azure credentials include
+client, tenant, and subscription IDs. AzureRM has no provider-level region
+setting, so its region remains a resource-level blueprint concern.
+
+Deployment events are stored in the normalized `DeploymentLogs` table. Apply
+schema changes with the project's Drizzle workflow (`bun run db:push`); existing
+`eventsLog` JSON data is not backfilled.

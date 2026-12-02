@@ -34,12 +34,6 @@ export type DeployLabResult = {
   deploymentId?: number;
   error?: string;
   message?: string;
-  outputs?: {
-    endpoint_url?: string;
-    instance_id?: string;
-    ip_address?: string;
-    ssh_command?: string;
-  };
   status?: string;
   success: boolean;
 };

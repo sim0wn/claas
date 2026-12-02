@@ -8,7 +8,7 @@ import * as z from "zod";
 
 import { auth, database } from "@/lib";
 import { finalizeDeploymentCost } from "@/lib/deployment-cost";
-import { runTerraformDestroy } from "@/lib/terraform/runner";
+import { TerraformRunner } from "@/lib/terraform/runner";
 import { deployment as deploymentTable } from "@/schema";
 
 export type TerminateDeploymentState = {
@@ -77,7 +77,7 @@ export async function terminateDeploymentAction(
     forbidden();
   }
 
-  const destroyResult = await runTerraformDestroy(deploymentId);
+  const destroyResult = await new TerraformRunner(deploymentId).destroy();
   if (destroyResult.success) {
     await finalizeDeploymentCost(deploymentId, "deployment_terminated");
   }

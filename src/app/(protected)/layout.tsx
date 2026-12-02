@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { ChevronRight, School, Settings2 } from "lucide-react";
+import { SchoolIcon, Settings2Icon } from "lucide-react";
 import { headers as nextHeaders } from "next/headers";
 import Link from "next/link";
 import { unauthorized } from "next/navigation";
@@ -8,6 +8,11 @@ import { ReactNode } from "react";
 import {
   Avatar,
   AvatarFallback,
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbSeparator,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -17,8 +22,8 @@ import {
 } from "@/components/ui";
 import { auth } from "@/lib";
 
-import { SignOutButton } from "./_components/sign-out-button";
-import { UnsetOrganizationButton } from "./_components/unset-organization-button";
+import { SignOutButton } from "./organizations/_components/sign-out-button";
+import { UnsetOrganizationButton } from "./organizations/_components/unset-organization-button";
 
 export default async function OrganizationsLayout({
   children,
@@ -30,36 +35,40 @@ export default async function OrganizationsLayout({
   const session = await auth.api.getSession({ headers });
   if (!session) unauthorized();
 
-  const currentOrganization = await auth.api.getOrganization({ headers });
-  if (!currentOrganization) return children;
-
-  const { role } = await auth.api.getActiveMemberRole({ headers });
+  const activeOrganization = await auth.api.getOrganization({ headers });
+  const role = await getOrganizationRole(headers);
 
   return (
     <div className="flex min-h-screen flex-col bg-muted/20">
       <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b bg-background/95 px-4 backdrop-blur supports-backdrop-filter:bg-background/60">
-        <div className="flex items-center gap-2">
-          <Link
-            className="flex items-center gap-2 font-semibold text-foreground tracking-tight hover:opacity-90"
-            href="/"
-          >
-            <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <School className="size-4" />
-            </div>
-            <span className="font-bold">CLaaS</span>
-          </Link>
-
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <ChevronRight className="size-3.5 text-muted-foreground/60" />
-            <Link
-              className="font-medium text-foreground hover:underline"
-              href={"/organizations/"}
-            >
-              {currentOrganization.name}
-            </Link>
-          </div>
-        </div>
-
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink
+                className="flex items-center gap-2 font-semibold text-foreground tracking-tight hover:opacity-90"
+                href="/"
+              >
+                <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                  <SchoolIcon className="size-4" />
+                </div>
+                <span className="font-bold">CLaaS</span>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            {activeOrganization && (
+              <>
+                <BreadcrumbSeparator />
+                <BreadcrumbItem>
+                  <BreadcrumbLink
+                    className="font-medium text-foreground hover:underline"
+                    href={"/organizations/"}
+                  >
+                    {activeOrganization.name}
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+              </>
+            )}
+          </BreadcrumbList>
+        </Breadcrumb>
         <DropdownMenu>
           <DropdownMenuTrigger className="flex size-8 cursor-pointer items-center justify-center rounded-full outline-none hover:opacity-80">
             <Avatar className="size-8">
@@ -83,21 +92,23 @@ export default async function OrganizationsLayout({
                 <p>
                   {session?.user.name} ({session?.user.email})
                 </p>
-                <p>
-                  {role === "owner"
-                    ? "Proprietário"
-                    : role === "admin"
-                      ? "Administrador"
-                      : "Membro"}
-                </p>
+                {activeOrganization && (
+                  <p>
+                    {role === "owner"
+                      ? "Proprietário"
+                      : role === "admin"
+                        ? "Administrador"
+                        : "Membro"}
+                  </p>
+                )}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <UnsetOrganizationButton />
               <Link
                 className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-muted"
-                href="/settings"
+                href="/profile"
               >
-                <Settings2 className="size-4" /> Configurações pessoais
+                <Settings2Icon className="size-4" /> Configurações pessoais
               </Link>
               <DropdownMenuSeparator />
               <SignOutButton />
@@ -108,4 +119,13 @@ export default async function OrganizationsLayout({
       {children}
     </div>
   );
+}
+
+async function getOrganizationRole(headers: Headers) {
+  try {
+    const { role } = await auth.api.getActiveMemberRole({ headers });
+    return role;
+  } catch {
+    return null;
+  }
 }

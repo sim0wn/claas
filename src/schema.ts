@@ -2,10 +2,7 @@ import { defineRelations } from "drizzle-orm";
 import { index, snakeCase, uniqueIndex } from "drizzle-orm/pg-core";
 
 import type {
-  LearningObjective,
-  ProgressiveHint,
   ProvisioningLogEvent,
-  ValidationAssertion,
   ValidationResult,
 } from "@/lib/terraform/types";
 
@@ -187,6 +184,8 @@ export const cloudCredential = snakeCase.table(
     provider: text().notNull(), // 'aws' | 'gcp' | 'azure' | 'local'
     region: text().default("us-east-1").notNull(),
     secretKey: text(),
+    subscriptionId: text(),
+    tenantId: text(),
     updatedAt: timestamp()
       .defaultNow()
       .$onUpdate(() => new Date())
@@ -348,7 +347,6 @@ export const deployment = snakeCase.table(
     costAccumulated: integer().default(0).notNull(), // in cents
     createdAt: timestamp().defaultNow().notNull(),
     destroyedAt: timestamp(),
-    endpointUrl: text(),
     enrollmentId: integer().references(() => enrollment.id, {
       onDelete: "set null",
     }),
@@ -356,7 +354,6 @@ export const deployment = snakeCase.table(
     eventsLog: jsonb().$type<ProvisioningLogEvent[]>().default([]).notNull(),
     expiresAt: timestamp().notNull(),
     id: serial().primaryKey(),
-    ipAddress: text(),
     labId: integer()
       .notNull()
       .references(() => lab.id, { onDelete: "cascade" }),
@@ -365,7 +362,6 @@ export const deployment = snakeCase.table(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     reservedCost: integer().default(0).notNull(), // in cents
-    sshCommand: text(),
     startedAt: timestamp().defaultNow().notNull(),
     status: text().default("pending").notNull(),
     stoppedAt: timestamp(),
@@ -435,7 +431,7 @@ export const deploymentOutput = snakeCase.table(
 );
 
 export const deploymentLog = snakeCase.table(
-  "DeploymentLog",
+  "DeploymentLogs",
   ({ integer, serial, text, timestamp }) => ({
     deploymentId: integer()
       .notNull()

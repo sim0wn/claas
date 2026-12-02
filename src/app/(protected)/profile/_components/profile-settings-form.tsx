@@ -54,7 +54,7 @@ type SettingsProps = {
 
 const initialState: PersonalSettingsState = {};
 
-export function PersonalSettings({ profile, sessions }: SettingsProps) {
+export function ProfileSettingsForm({ profile, sessions }: SettingsProps) {
   const router = useRouter();
   const [profileState, profileAction, profilePending] = useActionState(
     updatePersonalProfileAction,

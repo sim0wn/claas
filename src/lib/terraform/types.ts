@@ -19,6 +19,8 @@ export type CloudCredentialRecord = {
   provider: string; // 'aws' | 'gcp' | 'azure' | 'local'
   region: null | string;
   secretKey: null | string;
+  subscriptionId: null | string;
+  tenantId: null | string;
 };
 
 export type LearningObjective = {
@@ -40,14 +42,6 @@ export type ProvisioningLogEvent = {
   timestamp: string;
 };
 
-export type TerraformOutput = {
-  [key: string]: unknown;
-  endpoint_url?: string;
-  instance_id?: string;
-  ip_address?: string;
-  ssh_command?: string;
-};
-
 export type TerraformOutputRecord = {
   key: string;
   sensitive: boolean;
@@ -58,7 +52,6 @@ export type TerraformOutputRecord = {
 export type TerraformRunResult = {
   error?: string;
   events: ProvisioningLogEvent[];
-  outputs?: TerraformOutput;
   status: "destroyed" | "failed" | "running";
   success: boolean;
   tfState?: string;

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { headers as nextHeaders } from "next/headers";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -55,7 +55,8 @@ export async function GET(
     database
       .select()
       .from(deploymentLog)
-      .where(eq(deploymentLog.deploymentId, depId)),
+      .where(eq(deploymentLog.deploymentId, depId))
+      .orderBy(asc(deploymentLog.timestamp), asc(deploymentLog.id)),
     database
       .select()
       .from(deploymentOutput)
@@ -64,11 +65,8 @@ export async function GET(
 
   return NextResponse.json({
     deployment: {
-      endpointUrl: record.endpointUrl,
       expiresAt: record.expiresAt,
       id: record.id,
-      ipAddress: record.ipAddress,
-      sshCommand: record.sshCommand,
     },
     events: logs,
     outputs: outputs.filter((output) => !output.sensitive),

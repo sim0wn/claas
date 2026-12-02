@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { headers as nextHeaders } from "next/headers";
 import { notFound } from "next/navigation";
 
@@ -63,7 +63,8 @@ export async function DeploymentInfo({
         database
           .select()
           .from(deploymentLogTable)
-          .where(eq(deploymentLogTable.deploymentId, deploymentRecord.id)),
+          .where(eq(deploymentLogTable.deploymentId, deploymentRecord.id))
+          .orderBy(asc(deploymentLogTable.timestamp), asc(deploymentLogTable.id)),
         database
           .select()
           .from(deploymentOutputTable)
@@ -96,13 +97,10 @@ export async function DeploymentInfo({
         deploymentRecord
           ? {
               actualCost: deploymentRecord.actualCost,
-              endpointUrl: deploymentRecord.endpointUrl,
               estimatedCost: deploymentRecord.estimatedCost,
               expiresAt: deploymentRecord.expiresAt.toISOString(),
               id: deploymentRecord.id,
-              ipAddress: deploymentRecord.ipAddress,
               reservedCost: deploymentRecord.reservedCost,
-              sshCommand: deploymentRecord.sshCommand,
               status: deploymentRecord.status,
             }
           : null

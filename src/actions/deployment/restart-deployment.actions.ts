@@ -12,18 +12,16 @@ import {
   releaseDeploymentBudget,
   reserveDeploymentBudget,
 } from "@/lib/deployment-cost";
-import { runTerraformApply, runTerraformDestroy } from "@/lib/terraform/runner";
-import { deployment as deploymentTable, lab as labTable } from "@/schema";
+import { TerraformRunner } from "@/lib/terraform/runner";
+import {
+  deploymentLog as deploymentLogTable,
+  deployment as deploymentTable,
+  lab as labTable,
+} from "@/schema";
 
 export type RestartDeploymentState = {
   deploymentId?: number;
   error?: string;
-  outputs?: {
-    endpoint_url?: string;
-    instance_id?: string;
-    ip_address?: string;
-    ssh_command?: string;
-  };
   status?: string;
   success?: boolean;
 };
@@ -98,7 +96,8 @@ export async function restartDeploymentAction(
     return { error: "Laboratório não encontrado.", success: false };
   }
 
-  const destroyResult = await runTerraformDestroy(deploymentId);
+  const terraformRunner = new TerraformRunner(deploymentId);
+  const destroyResult = await terraformRunner.destroy();
   if (!destroyResult.success) {
     return {
       deploymentId,
@@ -109,6 +108,10 @@ export async function restartDeploymentAction(
   }
   await finalizeDeploymentCost(deploymentId, "deployment_restarted");
 
+  await database
+    .delete(deploymentLogTable)
+    .where(eq(deploymentLogTable.deploymentId, deploymentId));
+
   // Reciclar o deployment existente
   await database
     .update(deploymentTable)
@@ -116,11 +119,7 @@ export async function restartDeploymentAction(
       actualCost: 0,
       costAccumulated: 0,
       destroyedAt: null,
-      endpointUrl: null,
-      eventsLog: [],
-      ipAddress: null,
       reservedCost: 0,
-      sshCommand: null,
       startedAt: new Date(),
       status: "provisioning",
       stoppedAt: null,
@@ -146,7 +145,7 @@ export async function restartDeploymentAction(
     };
   }
 
-  const runResult = await runTerraformApply(deploymentId);
+  const runResult = await terraformRunner.apply();
   if (!runResult.success) {
     await releaseDeploymentBudget(deploymentId, "terraform_restart_failed");
   }
@@ -158,7 +157,6 @@ export async function restartDeploymentAction(
   return {
     deploymentId,
     error: runResult.error,
-    outputs: runResult.outputs,
     status: runResult.status,
     success: runResult.success,
   };
