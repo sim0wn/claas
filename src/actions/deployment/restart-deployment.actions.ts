@@ -13,7 +13,11 @@ import {
   reserveDeploymentBudget,
 } from "@/lib/deployment-cost";
 import { runTerraformApply, runTerraformDestroy } from "@/lib/terraform/runner";
-import { deployment as deploymentTable, lab as labTable } from "@/schema";
+import {
+  deploymentLog as deploymentLogTable,
+  deployment as deploymentTable,
+  lab as labTable,
+} from "@/schema";
 
 export type RestartDeploymentState = {
   deploymentId?: number;
@@ -126,6 +130,9 @@ export async function restartDeploymentAction(
       stoppedAt: null,
     })
     .where(eq(deploymentTable.id, deploymentId));
+  await database
+    .delete(deploymentLogTable)
+    .where(eq(deploymentLogTable.deploymentId, deploymentId));
 
   const reserved = await reserveDeploymentBudget({
     deploymentId,

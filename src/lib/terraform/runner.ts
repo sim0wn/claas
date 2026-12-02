@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -10,6 +10,7 @@ import { parseTerraformPlanResources } from "@/lib/cost/terraform-plan";
 import { database } from "@/lib/database";
 import {
   cloudCredential as cloudCredentialTable,
+  deploymentLog as deploymentLogTable,
   deploymentOutput as deploymentOutputTable,
   deployment as deploymentTable,
   lab as labTable,
@@ -43,6 +44,13 @@ export async function appendDeploymentLog(
         .update(deploymentTable)
         .set({ eventsLog: updatedLogs })
         .where(eq(deploymentTable.id, deploymentId));
+      await database.insert(deploymentLogTable).values({
+        deploymentId,
+        message: event.message,
+        phase: event.phase,
+        status: event.status,
+        timestamp: new Date(event.timestamp),
+      });
     }
   } catch (err) {
     console.error(`Failed to append log for deployment ${deploymentId}:`, err);
@@ -732,7 +740,29 @@ async function executeTerraformCommand(
     workspaceDir: string;
   },
 ) {
-  return input.executor.execute(command, input);
+  const heartbeat = setInterval(() => {
+    void database
+      .update(deploymentTable)
+      .set({ updatedAt: new Date() })
+      .where(
+        and(
+          eq(deploymentTable.id, input.deploymentId),
+          inArray(deploymentTable.status, ["pending", "provisioning"]),
+        ),
+      )
+      .catch((error: unknown) => {
+        console.error(
+          `Failed to update provisioning heartbeat for deployment ${input.deploymentId}:`,
+          error,
+        );
+      });
+  }, 60_000);
+
+  try {
+    return await input.executor.execute(command, input);
+  } finally {
+    clearInterval(heartbeat);
+  }
 }
 
 function parseTerraformOutputs(raw: string): TerraformOutputRecord[] {

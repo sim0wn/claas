@@ -91,6 +91,16 @@ export function DeploymentInfoActions({
     initialSubmitState,
   );
 
+  const deploymentIsPending =
+    deployment?.status === "pending" || deployment?.status === "provisioning";
+
+  useEffect(() => {
+    if (!deployPending && !deploymentIsPending) return;
+
+    const intervalId = window.setInterval(() => router.refresh(), 5000);
+    return () => window.clearInterval(intervalId);
+  }, [deployPending, deploymentIsPending, router]);
+
   useEffect(() => {
     const state = deployState.success
       ? deployState
@@ -120,7 +130,12 @@ export function DeploymentInfoActions({
       terminateState.error ||
       submitState.error ||
       Object.values(submitState.errors ?? {}).flat()[0];
-    if (error) toast.error(error);
+    if (error) {
+      toast.error(error);
+      if (deployState.deploymentId || restartState.deploymentId) {
+        router.refresh();
+      }
+    }
   }, [deployState, restartState, submitState, terminateState, router]);
 
   const actionPending =
@@ -141,16 +156,21 @@ export function DeploymentInfoActions({
               : "Nenhuma instância em execução"}
           </ItemTitle>
           <ItemDescription>
-            Inicie um ambiente sandbox para este laboratório.
+            {deploymentIsPending
+              ? "O ambiente está sendo preparado. O status e os logs serão atualizados automaticamente."
+              : "Inicie um ambiente sandbox para este laboratório."}
           </ItemDescription>
         </ItemContent>
         <ItemActions>
           <form action={deployFormAction}>
             {deploymentFields}
             <input name="labId" type="hidden" value={labId} />
-            <Button disabled={actionPending} type="submit">
+            <Button
+              disabled={actionPending || deploymentIsPending}
+              type="submit"
+            >
               <PlayIcon />
-              Iniciar
+              {deploymentIsPending ? "Provisionando..." : "Iniciar"}
             </Button>
           </form>
         </ItemActions>

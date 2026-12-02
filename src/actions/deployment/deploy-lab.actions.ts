@@ -12,6 +12,7 @@ import {
   reserveDeploymentBudget,
 } from "@/lib/deployment-cost";
 import {
+  appendDeploymentLog,
   estimateTerraformDeploymentCost,
   runTerraformApply,
 } from "@/lib/terraform/runner";
@@ -120,7 +121,11 @@ export async function deployLabAction(
         and(
           eq(deploymentTable.labId, labId),
           eq(deploymentTable.organizationId, organization.id),
-          inArray(deploymentTable.status, ["running", "provisioning"]),
+          inArray(deploymentTable.status, [
+            "pending",
+            "running",
+            "provisioning",
+          ]),
         ),
       );
 
@@ -141,7 +146,11 @@ export async function deployLabAction(
         and(
           eq(deploymentTable.labId, labId),
           eq(deploymentTable.memberId, member.id),
-          inArray(deploymentTable.status, ["running", "provisioning"]),
+          inArray(deploymentTable.status, [
+            "pending",
+            "running",
+            "provisioning",
+          ]),
         ),
       );
 
@@ -162,7 +171,7 @@ export async function deployLabAction(
     .where(
       and(
         eq(deploymentTable.organizationId, organization.id),
-        inArray(deploymentTable.status, ["running", "provisioning"]),
+        inArray(deploymentTable.status, ["pending", "running", "provisioning"]),
       ),
     );
 
@@ -192,12 +201,18 @@ export async function deployLabAction(
       memberId: lab.isShared ? null : member.id,
       organizationId: organization.id,
       startedAt: new Date(),
-      status: "provisioning",
+      status: "pending",
     })
     .returning();
 
   let estimatedCost = fallbackEstimatedCost;
   let estimateMetadata: Record<string, unknown> | undefined;
+  await appendDeploymentLog(newDeployment.id, {
+    message: "Estimating deployment cost before provisioning...",
+    phase: "estimate",
+    status: "info",
+    timestamp: new Date().toISOString(),
+  });
   try {
     const cloudEstimate = await estimateTerraformDeploymentCost(
       newDeployment.id,
@@ -237,6 +252,11 @@ export async function deployLabAction(
       success: false,
     };
   }
+
+  await database
+    .update(deploymentTable)
+    .set({ status: "provisioning" })
+    .where(eq(deploymentTable.id, newDeployment.id));
 
   // Executar Terraform runner
   try {

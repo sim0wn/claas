@@ -3,6 +3,7 @@ import { headers as nextHeaders } from "next/headers";
 import { notFound } from "next/navigation";
 
 import { auth, database } from "@/lib";
+import { recoverStaleDeployment } from "@/lib/deployment-recovery";
 import {
   deploymentLog as deploymentLogTable,
   deploymentOutput as deploymentOutputTable,
@@ -49,7 +50,7 @@ export async function DeploymentInfo({
       ),
     );
 
-  const deploymentRecord = deploymentRecords
+  let deploymentRecord = deploymentRecords
     .map(({ Deployment }) => Deployment)
     .filter(
       (deployment) =>
@@ -57,6 +58,17 @@ export async function DeploymentInfo({
     )
     .sort((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime())
     .at(0);
+
+  if (
+    deploymentRecord &&
+    (await recoverStaleDeployment(deploymentRecord.id))
+  ) {
+    const [recoveredDeployment] = await database
+      .select()
+      .from(deploymentTable)
+      .where(eq(deploymentTable.id, deploymentRecord.id));
+    if (recoveredDeployment) deploymentRecord = recoveredDeployment;
+  }
 
   const [deploymentLogs, deploymentOutputs] = deploymentRecord
     ? await Promise.all([
