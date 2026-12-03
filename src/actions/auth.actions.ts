@@ -8,6 +8,7 @@ import { auth } from "@/lib/auth";
 import { ValidationResult } from "@/types";
 
 export type SignInFormState = ValidationResult & {
+  error?: string;
   success?: boolean;
 };
 
@@ -15,6 +16,7 @@ export async function signInAction(
   _prevState: SignInFormState,
   formData: FormData,
 ): Promise<SignInFormState> {
+  const headers = await nextHeaders();
   const parsed = z
     .object({
       email: z.email("Informe um endereço de e-mail válido."),
@@ -31,13 +33,12 @@ export async function signInAction(
   const { email } = parsed.data;
 
   try {
-    const headers = await nextHeaders();
     await auth.api.signInMagicLink({
       body: {
         callbackURL: "/organizations",
         email,
       },
-      headers: headers,
+      headers,
     });
 
     return {
@@ -45,6 +46,7 @@ export async function signInAction(
     };
   } catch {
     return {
+      error: "Ocorreu um erro ao enviar o link mágico.",
       success: false,
     };
   }

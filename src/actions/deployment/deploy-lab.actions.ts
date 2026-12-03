@@ -11,11 +11,7 @@ import {
   releaseDeploymentBudget,
   reserveDeploymentBudget,
 } from "@/lib/deployment-cost";
-import {
-  appendDeploymentLog,
-  estimateTerraformDeploymentCost,
-  runTerraformApply,
-} from "@/lib/terraform/runner";
+import { TerraformRunner } from "@/lib/terraform/runner";
 import {
   course as courseTable,
   deployment as deploymentTable,
@@ -33,12 +29,6 @@ export type DeployLabState = {
   deploymentId?: number;
   error?: string;
   message?: string;
-  outputs?: {
-    endpoint_url?: string;
-    instance_id?: string;
-    ip_address?: string;
-    ssh_command?: string;
-  };
   status?: string;
   success?: boolean;
 };
@@ -195,7 +185,6 @@ export async function deployLabAction(
     .values({
       costAccumulated: 0,
       estimatedCost: fallbackEstimatedCost,
-      eventsLog: [],
       expiresAt,
       labId,
       memberId: lab.isShared ? null : member.id,
@@ -207,15 +196,9 @@ export async function deployLabAction(
 
   let estimatedCost = fallbackEstimatedCost;
   let estimateMetadata: Record<string, unknown> | undefined;
-  await appendDeploymentLog(newDeployment.id, {
-    message: "Estimating deployment cost before provisioning...",
-    phase: "estimate",
-    status: "info",
-    timestamp: new Date().toISOString(),
-  });
+  const terraformRunner = new TerraformRunner(newDeployment.id);
   try {
-    const cloudEstimate = await estimateTerraformDeploymentCost(
-      newDeployment.id,
+    const cloudEstimate = await terraformRunner.estimateCost(
       lab.ttlMinutes || 120,
     );
     if (cloudEstimate) {
@@ -260,7 +243,7 @@ export async function deployLabAction(
 
   // Executar Terraform runner
   try {
-    const runResult = await runTerraformApply(newDeployment.id);
+    const runResult = await terraformRunner.apply();
 
     if (!runResult.success) {
       await releaseDeploymentBudget(newDeployment.id, "terraform_apply_failed");
@@ -279,7 +262,6 @@ export async function deployLabAction(
 
     return {
       deploymentId: newDeployment.id,
-      outputs: runResult.outputs,
       status: runResult.status,
       success: true,
     };

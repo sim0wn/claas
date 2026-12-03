@@ -55,7 +55,8 @@ export async function getDeploymentAction(
         outputs: await database
           .select()
           .from(deploymentOutputTable)
-          .where(eq(deploymentOutputTable.deploymentId, record.id)),
+          .where(eq(deploymentOutputTable.deploymentId, record.id))
+          .then((outputs) => outputs.filter((output) => !output.sensitive)),
       })),
     ),
     success: true,

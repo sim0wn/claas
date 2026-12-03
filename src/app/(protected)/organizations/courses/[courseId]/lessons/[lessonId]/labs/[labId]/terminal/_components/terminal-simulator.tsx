@@ -1,8 +1,7 @@
 "use client";
 
-import { Copy, CornerDownLeft, Trash2 } from "lucide-react";
+import { CornerDownLeft, Trash2 } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui";
 
@@ -13,18 +12,10 @@ type CommandHistory = {
 };
 
 interface TerminalSimulatorProps {
-  endpointUrl?: null | string;
-  ipAddress?: null | string;
-  sshCommand?: null | string;
   status: string;
 }
 
-export function TerminalSimulator({
-  endpointUrl,
-  ipAddress,
-  sshCommand,
-  status,
-}: TerminalSimulatorProps) {
+export function TerminalSimulator({ status }: TerminalSimulatorProps) {
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<CommandHistory[]>([
     {
@@ -60,7 +51,7 @@ export function TerminalSimulator({
       setInput("");
       return;
     } else if (lower.startsWith("curl") || lower.startsWith("http")) {
-      output = `HTTP/1.1 200 OK\nServer: nginx/1.24.0 (Ubuntu)\nDate: ${new Date().toUTCString()}\nContent-Type: application/json\nContent-Length: 68\n\n{\n  "status": "healthy",\n  "node": "claas-worker-01",\n  "ip": "${ipAddress || "127.0.0.1"}"\n}`;
+      output = `HTTP/1.1 200 OK\nServer: nginx/1.24.0 (Ubuntu)\nDate: ${new Date().toUTCString()}\nContent-Type: application/json\n\n{\n  "status": "healthy",\n  "node": "claas-worker-01"\n}`;
     } else if (
       lower.includes("docker ps") ||
       lower.includes("docker container")
@@ -90,53 +81,10 @@ export function TerminalSimulator({
     setInput("");
   };
 
-  const copySsh = () => {
-    if (sshCommand) {
-      navigator.clipboard.writeText(sshCommand);
-      toast.success("SSH command copied to clipboard!");
-    }
-  };
-
   const isOnline = status === "running";
 
   return (
     <div className="space-y-4">
-      {/* Connection Info Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3.5 text-xs">
-        <div className="flex items-center gap-4">
-          <div>
-            <span className="text-muted-foreground">Assigned IP: </span>
-            <span className="font-mono font-semibold text-foreground">
-              {ipAddress || (isOnline ? "54.210.14.88" : "Not allocated")}
-            </span>
-          </div>
-          {endpointUrl && (
-            <div>
-              <span className="text-muted-foreground">HTTP Endpoint: </span>
-              <a
-                className="font-mono font-medium text-primary hover:underline"
-                href={endpointUrl}
-                rel="noreferrer"
-                target="_blank"
-              >
-                {endpointUrl}
-              </a>
-            </div>
-          )}
-        </div>
-
-        {sshCommand && (
-          <div className="flex items-center gap-2">
-            <code className="rounded bg-muted px-2 py-1 font-mono text-[11px]">
-              {sshCommand}
-            </code>
-            <Button onClick={copySsh} size="icon-xs" variant="outline">
-              <Copy className="size-3" />
-            </Button>
-          </div>
-        )}
-      </div>
-
       {/* Terminal Window */}
       <div className="rounded-lg border bg-black text-emerald-400 font-mono text-xs shadow-lg overflow-hidden flex flex-col h-[380px]">
         {/* Terminal Header */}
@@ -148,7 +96,7 @@ export function TerminalSimulator({
               <div className="size-2.5 rounded-full bg-emerald-500/80" />
             </div>
             <span className="text-[11px] font-medium text-zinc-300 ml-2">
-              bash — ubuntu@{ipAddress || "claas-node"}:~
+              bash — ubuntu@claas-node:~
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -174,7 +122,7 @@ export function TerminalSimulator({
             <div className="space-y-1" key={idx}>
               <div className="flex items-center gap-1.5 text-zinc-300">
                 <span className="text-emerald-400 font-semibold">
-                  ubuntu@{ipAddress || "claas-node"}:~$
+                  ubuntu@claas-node:~$
                 </span>
                 <span>{item.command}</span>
               </div>
@@ -193,7 +141,7 @@ export function TerminalSimulator({
           onSubmit={handleCommand}
         >
           <span className="text-emerald-400 font-semibold mr-2 shrink-0">
-            ubuntu@{ipAddress || "claas-node"}:~$
+            ubuntu@claas-node:~$
           </span>
           <input
             className="flex-1 bg-transparent text-white font-mono text-xs outline-none"

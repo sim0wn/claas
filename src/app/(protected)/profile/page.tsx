@@ -3,7 +3,7 @@ import { unauthorized } from "next/navigation";
 
 import { auth } from "@/lib";
 
-import { PersonalSettings } from "./_components/personal-settings";
+import { ProfileSettingsForm } from "./_components/profile-settings-form";
 
 export default async function PersonalSettingsPage() {
   const headers = await nextHeaders();
@@ -22,7 +22,7 @@ export default async function PersonalSettingsPage() {
           Gerencie seu perfil e suas sessões ativas.
         </p>
       </div>
-      <PersonalSettings
+      <ProfileSettingsForm
         profile={{
           email: currentSession.user.email,
           image: currentSession.user.image ?? null,

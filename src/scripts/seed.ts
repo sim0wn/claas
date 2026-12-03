@@ -7,6 +7,7 @@ import {
   course,
   deployment,
   deploymentLog,
+  deploymentOutput,
   discussionComment,
   discussionThread,
   enrollment,
@@ -681,21 +682,48 @@ resource "aws_instance" "student_proxy" {
       .insert(deployment)
       .values({
         costAccumulated: 35,
-        endpointUrl: "http://54.210.14.88:8080",
         enrollmentId:
           createdEnrollments[createdMembers["student1@claas.dev"].id]?.id,
         expiresAt: new Date(Date.now() + 180 * 60 * 1000),
-        ipAddress: "54.210.14.88",
         labId: sharedLab.id,
         memberId: null,
         organizationId: organizationRecord.id,
-        sshCommand: "ssh -i id_claas.pem ubuntu@54.210.14.88",
         startedAt: new Date(),
         status: "running",
       })
       .returning();
 
     activeSharedDeployment = createdDeployment;
+  }
+
+  const existingDeploymentOutputs = await database
+    .select()
+    .from(deploymentOutput)
+    .where(eq(deploymentOutput.deploymentId, activeSharedDeployment.id));
+  if (existingDeploymentOutputs.length === 0) {
+    await database.insert(deploymentOutput).values([
+      {
+        deploymentId: activeSharedDeployment.id,
+        key: "ip_address",
+        sensitive: false,
+        type: "string",
+        value: "54.210.14.88",
+      },
+      {
+        deploymentId: activeSharedDeployment.id,
+        key: "endpoint_url",
+        sensitive: false,
+        type: "string",
+        value: "http://54.210.14.88:8080",
+      },
+      {
+        deploymentId: activeSharedDeployment.id,
+        key: "ssh_command",
+        sensitive: false,
+        type: "string",
+        value: "ssh -i id_claas.pem ubuntu@54.210.14.88",
+      },
+    ]);
   }
 
   // Deployment logs

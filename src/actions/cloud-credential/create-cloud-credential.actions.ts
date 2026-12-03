@@ -17,13 +17,33 @@ export type CloudCredentialActionState = {
 
 const providerSchema = z.enum(["aws", "gcp", "azure", "local"]);
 
-const createCloudCredentialSchema = z.object({
-  accessKeyId: z.string().trim().optional(),
-  name: z.string().trim().min(2, "Informe um nome para a credencial."),
-  provider: providerSchema,
-  region: z.string().trim().min(1, "Informe a região."),
-  secretKey: z.string().trim().optional(),
-});
+const createCloudCredentialSchema = z
+  .object({
+    accessKeyId: z.string().trim().optional(),
+    name: z.string().trim().min(2, "Informe um nome para a credencial."),
+    provider: providerSchema,
+    region: z.string().trim().min(1, "Informe a região."),
+    secretKey: z.string().trim().optional(),
+    subscriptionId: z.string().trim().optional(),
+    tenantId: z.string().trim().optional(),
+  })
+  .superRefine((credential, context) => {
+    if (credential.provider !== "azure") return;
+    if (!credential.tenantId) {
+      context.addIssue({
+        code: "custom",
+        message: "Informe o tenant ID do Azure.",
+        path: ["tenantId"],
+      });
+    }
+    if (!credential.subscriptionId) {
+      context.addIssue({
+        code: "custom",
+        message: "Informe o subscription ID do Azure.",
+        path: ["subscriptionId"],
+      });
+    }
+  });
 
 export async function createCloudCredentialAction(
   _previousState: CloudCredentialActionState,
@@ -36,6 +56,8 @@ export async function createCloudCredentialAction(
     provider: formData.get("provider"),
     region: formData.get("region"),
     secretKey: formData.get("secretKey") || undefined,
+    subscriptionId: formData.get("subscriptionId") || undefined,
+    tenantId: formData.get("tenantId") || undefined,
   });
 
   if (!parsed.success) {
@@ -54,6 +76,8 @@ export async function createCloudCredentialAction(
       provider: parsed.data.provider,
       region: parsed.data.region,
       secretKey: parsed.data.secretKey,
+      subscriptionId: parsed.data.subscriptionId,
+      tenantId: parsed.data.tenantId,
     })
     .returning();
 

@@ -43,7 +43,6 @@ interface InstructorOversightProps {
   organizationId: string;
   studentDeployments: Array<{
     deploymentId?: null | number;
-    ipAddress?: null | string;
     member: {
       id: string;
       user: {
@@ -179,7 +178,6 @@ export function InstructorOversight({
                 <TableRow>
                   <TableHead>Aluno</TableHead>
                   <TableHead>Status do Sandbox</TableHead>
-                  <TableHead>Endereço IP</TableHead>
                   <TableHead>Dicas Usadas</TableHead>
                   <TableHead>Nota</TableHead>
                   <TableHead>Envio</TableHead>
@@ -232,9 +230,6 @@ export function InstructorOversight({
                               ? "Provisionando"
                               : item.status || "Inativo"}
                         </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {item.ipAddress || "—"}
                       </TableCell>
                       <TableCell className="text-xs">
                         {hintsCount > 0 ? (

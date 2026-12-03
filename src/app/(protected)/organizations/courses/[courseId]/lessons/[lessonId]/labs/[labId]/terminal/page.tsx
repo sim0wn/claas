@@ -1,23 +1,9 @@
 import { and, eq } from "drizzle-orm";
-import { Code2 } from "lucide-react";
 import { headers as nextHeaders } from "next/headers";
 import * as z from "zod";
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Trace,
-  TraceLine,
-  TraceTitle,
-} from "@/components/ui";
 import { auth, database } from "@/lib";
-import {
-  deploymentLog as deploymentLogTable,
-  deployment as deploymentTable,
-  lab as labTable,
-} from "@/schema";
+import { deployment as deploymentTable, lab as labTable } from "@/schema";
 
 import { TerminalSimulator } from "./_components/terminal-simulator";
 
@@ -38,7 +24,7 @@ export default async function TerminalPage({
     .parse(awaitedParams);
   const member = await auth.api.getActiveMember({ headers });
   const records = await database
-    .select()
+    .select({ status: deploymentTable.status })
     .from(deploymentTable)
     .innerJoin(labTable, eq(labTable.id, deploymentTable.labId))
     .where(
@@ -51,15 +37,8 @@ export default async function TerminalPage({
   if (records.length === 0) {
     return <p>A instância ainda não foi iniciada</p>;
   }
-  const [{ Deployment }] = records;
+  const [deployment] = records;
   return (
-    <>
-      <TerminalSimulator
-        endpointUrl={Deployment?.endpointUrl}
-        ipAddress={Deployment?.ipAddress}
-        sshCommand={Deployment?.sshCommand}
-        status={Deployment?.status || "inactive"}
-      />
-    </>
+    <TerminalSimulator status={deployment.status || "inactive"} />
   );
 }

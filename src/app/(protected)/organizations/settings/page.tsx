@@ -39,6 +39,8 @@ export default async function SettingsPage() {
       name: cloudCredential.name,
       provider: cloudCredential.provider,
       region: cloudCredential.region,
+      subscriptionId: cloudCredential.subscriptionId,
+      tenantId: cloudCredential.tenantId,
     })
     .from(cloudCredential)
     .where(eq(cloudCredential.organizationId, organization.id));

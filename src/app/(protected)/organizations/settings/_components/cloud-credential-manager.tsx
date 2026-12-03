@@ -57,6 +57,8 @@ type CloudCredentialSummary = {
   name: string;
   provider: string;
   region: string;
+  subscriptionId: null | string;
+  tenantId: null | string;
 };
 
 const initialState: CloudCredentialActionState = {
@@ -105,6 +107,7 @@ function CloudCredentialFormDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [showSecrets, setShowSecrets] = useState(false);
+  const [provider, setProvider] = useState(credential?.provider || "aws");
   const isEditing = Boolean(credential);
   const action = isEditing
     ? updateCloudCredentialAction
@@ -126,7 +129,10 @@ function CloudCredentialFormDialog({
   }, [isEditing, state]);
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) setShowSecrets(false);
+    if (nextOpen) {
+      setProvider(credential?.provider || "aws");
+      setShowSecrets(false);
+    }
     setOpen(nextOpen);
   };
 
@@ -193,9 +199,10 @@ function CloudCredentialFormDialog({
                 </FieldLabel>
                 <select
                   className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-                  defaultValue={credential?.provider || "aws"}
                   id={`credential-provider-${credential?.id || "new"}`}
                   name="provider"
+                  onChange={(event) => setProvider(event.target.value)}
+                  value={provider}
                 >
                   <option value="aws">AWS</option>
                   <option value="gcp">Google Cloud</option>
@@ -227,6 +234,47 @@ function CloudCredentialFormDialog({
                 )}
               </Field>
             </div>
+
+            {provider === "azure" && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field data-invalid={Boolean(state.errors?.tenantId)}>
+                  <FieldLabel
+                    htmlFor={`credential-tenant-${credential?.id || "new"}`}
+                  >
+                    Tenant ID
+                  </FieldLabel>
+                  <Input
+                    defaultValue={credential?.tenantId ?? ""}
+                    id={`credential-tenant-${credential?.id || "new"}`}
+                    name="tenantId"
+                    required
+                  />
+                  {state.errors?.tenantId && (
+                    <FieldError
+                      errors={[{ message: state.errors.tenantId[0] }]}
+                    />
+                  )}
+                </Field>
+                <Field data-invalid={Boolean(state.errors?.subscriptionId)}>
+                  <FieldLabel
+                    htmlFor={`credential-subscription-${credential?.id || "new"}`}
+                  >
+                    Subscription ID
+                  </FieldLabel>
+                  <Input
+                    defaultValue={credential?.subscriptionId ?? ""}
+                    id={`credential-subscription-${credential?.id || "new"}`}
+                    name="subscriptionId"
+                    required
+                  />
+                  {state.errors?.subscriptionId && (
+                    <FieldError
+                      errors={[{ message: state.errors.subscriptionId[0] }]}
+                    />
+                  )}
+                </Field>
+              </div>
+            )}
 
             <Field data-invalid={Boolean(state.errors?.accessKeyId)}>
               <FieldLabel
