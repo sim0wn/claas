@@ -1,6 +1,15 @@
 "use client";
 
-import { PlayIcon, RefreshCwIcon, SendIcon, SquareIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  CircleCheckIcon,
+  CircleXIcon,
+  InfoIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  SendIcon,
+  SquareIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useActionState, useEffect } from "react";
 import { toast } from "sonner";
@@ -25,6 +34,9 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Item,
   ItemActions,
   ItemContent,
@@ -36,6 +48,7 @@ import {
   ItemTitle,
   Textarea,
   Trace,
+  TraceIcon,
   TraceLine,
   TraceTitle,
 } from "@/components/ui";
@@ -182,15 +195,39 @@ export function DeploymentInfoActions({
           </form>
         </ItemActions>
         {logs.length > 0 && (
-          <ItemFooter>
-            <Trace>
-              {logs.map((log) => (
-                <TraceLine key={log.id}>
-                  <TraceTitle>{log.message}</TraceTitle>
-                </TraceLine>
-              ))}
-            </Trace>
-          </ItemFooter>
+          <Collapsible className="w-full">
+            <CollapsibleTrigger
+              render={
+                <Button
+                  className="group w-full justify-start transition-none hover:bg-accent hover:text-accent-foreground"
+                  variant={"ghost"}
+                >
+                  <ChevronRightIcon className="transition-transform group-data-[state=open]:rotate-90" />
+                  Visualizar <i>logs</i>
+                </Button>
+              }
+            />
+            <CollapsibleContent>
+              <Trace>
+                {logs.map((log) => (
+                  <TraceLine key={log.id}>
+                    <TraceIcon>
+                      {log.status === "error" ? (
+                        <CircleXIcon />
+                      ) : log.status === "success" ? (
+                        <CircleCheckIcon />
+                      ) : (
+                        <InfoIcon />
+                      )}
+                    </TraceIcon>
+                    <TraceTitle>
+                      <pre>{log.message}</pre>
+                    </TraceTitle>
+                  </TraceLine>
+                ))}
+              </Trace>
+            </CollapsibleContent>
+          </Collapsible>
         )}
       </Item>
     );
@@ -270,7 +307,7 @@ export function DeploymentInfoActions({
             </form>
           </ButtonGroup>
         </ItemActions>
-        <ItemFooter>
+        <ItemFooter className="flex flex-col">
           {outputs.length > 0 && (
             <ItemGroup>
               {outputs.map((output, index) => (
@@ -291,13 +328,39 @@ export function DeploymentInfoActions({
             </ItemGroup>
           )}
           {logs.length > 0 && (
-            <Trace>
-              {logs.map((log) => (
-                <TraceLine key={log.id}>
-                  <TraceTitle>{log.message}</TraceTitle>
-                </TraceLine>
-              ))}
-            </Trace>
+            <Collapsible className="w-full">
+              <CollapsibleTrigger
+                render={
+                  <Button
+                    className="group w-full justify-start transition-none hover:bg-accent hover:text-accent-foreground"
+                    variant={"ghost"}
+                  >
+                    <ChevronRightIcon className="transition-transform group-data-[state=open]:rotate-90" />
+                    Visualizar <i>logs</i>
+                  </Button>
+                }
+              />
+              <CollapsibleContent>
+                <Trace>
+                  {logs.map((log) => (
+                    <TraceLine key={log.id}>
+                      <TraceIcon>
+                        {log.status === "error" ? (
+                          <CircleXIcon />
+                        ) : log.status === "success" ? (
+                          <CircleCheckIcon />
+                        ) : (
+                          <InfoIcon />
+                        )}
+                      </TraceIcon>
+                      <TraceTitle>
+                        <pre>{log.message}</pre>
+                      </TraceTitle>
+                    </TraceLine>
+                  ))}
+                </Trace>
+              </CollapsibleContent>
+            </Collapsible>
           )}
         </ItemFooter>
       </Item>

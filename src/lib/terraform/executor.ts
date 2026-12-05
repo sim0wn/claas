@@ -97,6 +97,9 @@ class VercelTerraformExecutor implements TerraformExecutor {
       image: env.TERRAFORM_SANDBOX_IMAGE,
       name: `claas-${this.deploymentId}-${randomUUID()}`,
       persistent: false,
+      resources: {
+        vcpus: 1,
+      },
       timeout: 15 * 60 * 1000,
     });
     const workspace = new VercelTerraformWorkspace(
@@ -189,9 +192,7 @@ class VercelTerraformWorkspace implements TerraformWorkspace {
   }
 }
 
-export function getTerraformExecutor(
-  deploymentId: number,
-): TerraformExecutor {
+export function getTerraformExecutor(deploymentId: number): TerraformExecutor {
   return process.env.VERCEL === "1"
     ? new VercelTerraformExecutor(deploymentId)
     : new LocalTerraformExecutor(deploymentId);
@@ -214,8 +215,7 @@ function terraformEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
   return Object.fromEntries(
     Object.entries(env).filter(
       ([key, value]) =>
-        value !== undefined &&
-        /^(AWS_|ARM_|GOOGLE_|TF_|TERRAFORM_)/.test(key),
+        value !== undefined && /^(AWS_|ARM_|GOOGLE_|TF_|TERRAFORM_)/.test(key),
     ),
   ) as Record<string, string>;
 }

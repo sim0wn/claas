@@ -28,6 +28,11 @@ export {
   CardTitle,
 } from "./card";
 export {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "./collapsible";
+export {
   Dialog,
   DialogClose,
   DialogContent,
