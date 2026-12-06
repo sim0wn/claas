@@ -1,5 +1,4 @@
-import type { Sandbox as VercelSandbox } from "@vercel/sandbox";
-
+import { Sandbox } from "@vercel/sandbox";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -119,7 +118,6 @@ class VercelTerraformExecutor implements TerraformExecutor {
 
   async createWorkspace(): Promise<TerraformWorkspace> {
     const env = getEnv();
-    const { Sandbox } = await import("@vercel/sandbox");
     const sandbox = await Sandbox.create({
       image: env.TERRAFORM_SANDBOX_IMAGE,
       name: `claas-${this.deploymentId}-${randomUUID()}`,
@@ -153,7 +151,7 @@ class VercelTerraformExecutor implements TerraformExecutor {
 
 class VercelTerraformWorkspace implements TerraformWorkspace {
   constructor(
-    private readonly sandbox: VercelSandbox,
+    private readonly sandbox: Sandbox,
     readonly rootPath: string,
   ) {}
 
