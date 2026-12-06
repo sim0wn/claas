@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, notExists } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers as nextHeaders } from "next/headers";
 import { forbidden, unauthorized } from "next/navigation";
@@ -8,8 +8,13 @@ import * as z from "zod";
 
 import { auth } from "@/lib";
 import { database } from "@/lib/database";
-import { course, lesson } from "@/schema";
-import { createCourseValidation } from "@/validations";
+import { course, lab, lesson } from "@/schema";
+import {
+  createCourseValidation,
+  createLessonActionValidation,
+  deleteLessonValidation,
+  updateLessonValidation,
+} from "@/validations";
 
 export type CourseActionState = {
   courseId?: string;
@@ -92,41 +97,22 @@ export async function createLessonAction(
   arg1: FormData | LessonActionState | string,
   arg2?: FormData,
 ): Promise<LessonActionState> {
-  const headers = await nextHeaders();
-  const session = await auth.api.getSession({ headers });
-  if (!session) unauthorized();
+  const organization = await getStaffOrganization();
 
-  const organization = await auth.api.getOrganization({ headers });
-  const { role } = await auth.api.getActiveMemberRole({ headers });
-
-  if (role !== "owner" && role !== "admin" && session.user.role !== "admin") {
-    forbidden();
+  const formData = arg1 instanceof FormData ? arg1 : arg2;
+  if (!formData) {
+    return {
+      errors: { form: ["Dados do módulo inválidos."] },
+      success: false,
+    };
   }
 
-  let formData: FormData;
-  if (arg1 instanceof FormData) {
-    formData = arg1;
-  } else {
-    formData = arg2 as FormData;
-  }
-
-  const parsed = z
-    .object({
-      courseId: z.string().uuid("ID do curso inválido."),
-      description: z.string().optional(),
-      orderIndex: z.coerce.number().min(0).default(0),
-      organizationId: z.string().optional(),
-      title: z
-        .string()
-        .min(2, "O título da lição deve ter pelo menos 2 caracteres."),
-    })
-    .safeParse({
-      courseId: formData.get("courseId"),
-      description: formData.get("description") || undefined,
-      orderIndex: formData.get("orderIndex") || 0,
-      organizationId: formData.get("organizationId") || undefined,
-      title: formData.get("title"),
-    });
+  const parsed = createLessonActionValidation.safeParse({
+    courseId: formData.get("courseId"),
+    description: formData.get("description") || undefined,
+    orderIndex: formData.get("orderIndex") || 0,
+    title: formData.get("title"),
+  });
 
   if (!parsed.success) {
     return {
@@ -135,8 +121,27 @@ export async function createLessonAction(
     };
   }
 
+  if (!organization) {
+    return {
+      errors: { form: ["Instituição não encontrada."] },
+      success: false,
+    };
+  }
+
   const { courseId, description, orderIndex, title } = parsed.data;
-  const orgId = parsed.data.organizationId || organization?.id;
+  const [authorizedCourse] = await database
+    .select({ id: course.id })
+    .from(course)
+    .where(
+      and(eq(course.id, courseId), eq(course.organizationId, organization.id)),
+    );
+
+  if (!authorizedCourse) {
+    return {
+      errors: { form: ["Curso não encontrado nesta instituição."] },
+      success: false,
+    };
+  }
 
   const [newLesson] = await database
     .insert(lesson)
@@ -148,9 +153,7 @@ export async function createLessonAction(
     })
     .returning();
 
-  if (orgId) {
-    revalidatePath(`/organizations/${orgId}/courses/${courseId}`);
-  }
+  revalidatePath(`/organizations/courses/${courseId}`);
 
   return {
     lessonId: newLesson.id,
@@ -188,6 +191,85 @@ export async function deleteCourseAction(
   }
 
   revalidatePath("/organizations");
+  revalidatePath("/organizations/courses");
+  return { success: true };
+}
+
+export async function deleteLessonAction(
+  lessonId: number,
+  courseId: string,
+): Promise<{ error?: string; success: boolean }> {
+  const organization = await getStaffOrganization();
+  if (!organization) {
+    return { error: "Instituição não encontrada.", success: false };
+  }
+
+  const parsed = deleteLessonValidation.safeParse({ courseId, lessonId });
+
+  if (!parsed.success) {
+    return { error: "Dados do módulo inválidos.", success: false };
+  }
+
+  const { courseId: validatedCourseId, lessonId: validatedLessonId } =
+    parsed.data;
+  const [authorizedCourse] = await database
+    .select({ id: course.id })
+    .from(course)
+    .where(
+      and(
+        eq(course.id, validatedCourseId),
+        eq(course.organizationId, organization.id),
+      ),
+    );
+
+  if (!authorizedCourse) {
+    return {
+      error: "Curso não encontrado nesta instituição.",
+      success: false,
+    };
+  }
+
+  const [deletedLesson] = await database
+    .delete(lesson)
+    .where(
+      and(
+        eq(lesson.id, validatedLessonId),
+        eq(lesson.courseId, validatedCourseId),
+        notExists(
+          database
+            .select({ id: lab.id })
+            .from(lab)
+            .where(eq(lab.lessonId, lesson.id)),
+        ),
+      ),
+    )
+    .returning();
+
+  if (!deletedLesson) {
+    const [existingLesson] = await database
+      .select({ id: lesson.id })
+      .from(lesson)
+      .innerJoin(course, eq(course.id, lesson.courseId))
+      .where(
+        and(
+          eq(lesson.id, validatedLessonId),
+          eq(lesson.courseId, validatedCourseId),
+          eq(course.organizationId, organization.id),
+        ),
+      );
+
+    return {
+      error: existingLesson
+        ? "Não é possível excluir um módulo que contém laboratórios. Remova os laboratórios antes de excluir o módulo."
+        : "Módulo não encontrado neste curso.",
+      success: false,
+    };
+  }
+
+  revalidatePath(`/organizations/courses/${validatedCourseId}`);
+  revalidatePath(
+    `/organizations/courses/${validatedCourseId}/lessons/${validatedLessonId}`,
+  );
   revalidatePath("/organizations/courses");
   return { success: true };
 }
@@ -261,4 +343,88 @@ export async function updateCourseAction(
     courseId: updatedCourse.id,
     success: true,
   };
+}
+
+export async function updateLessonAction(
+  _prevState: LessonActionState,
+  formData: FormData,
+): Promise<LessonActionState> {
+  const organization = await getStaffOrganization();
+  if (!organization) {
+    return {
+      errors: { form: ["Instituição não encontrada."] },
+      success: false,
+    };
+  }
+
+  const parsed = updateLessonValidation.safeParse({
+    courseId: formData.get("courseId"),
+    description: formData.get("description") || undefined,
+    lessonId: formData.get("lessonId"),
+    orderIndex: formData.get("orderIndex") || 0,
+    title: formData.get("title"),
+  });
+
+  if (!parsed.success) {
+    return {
+      errors: parsed.error.flatten().fieldErrors,
+      success: false,
+    };
+  }
+
+  const { courseId, description, lessonId, orderIndex, title } = parsed.data;
+  const [authorizedCourse] = await database
+    .select({ id: course.id })
+    .from(course)
+    .where(
+      and(eq(course.id, courseId), eq(course.organizationId, organization.id)),
+    );
+
+  if (!authorizedCourse) {
+    return {
+      errors: { form: ["Curso não encontrado nesta instituição."] },
+      success: false,
+    };
+  }
+
+  const [updatedLesson] = await database
+    .update(lesson)
+    .set({
+      description: description ?? null,
+      orderIndex,
+      title,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(lesson.id, lessonId), eq(lesson.courseId, courseId)))
+    .returning();
+
+  if (!updatedLesson) {
+    return {
+      errors: { form: ["Módulo não encontrado neste curso."] },
+      success: false,
+    };
+  }
+
+  revalidatePath(`/organizations/courses/${courseId}`);
+  revalidatePath(
+    `/organizations/courses/${courseId}/lessons/${updatedLesson.id}`,
+  );
+
+  return {
+    lessonId: updatedLesson.id,
+    success: true,
+  };
+}
+
+async function getStaffOrganization() {
+  const headers = await nextHeaders();
+  const session = await auth.api.getSession({ headers });
+  if (!session) unauthorized();
+
+  const { role } = await auth.api.getActiveMemberRole({ headers });
+  if (role !== "owner" && role !== "admin" && session.user.role !== "admin") {
+    forbidden();
+  }
+
+  return auth.api.getOrganization({ headers });
 }

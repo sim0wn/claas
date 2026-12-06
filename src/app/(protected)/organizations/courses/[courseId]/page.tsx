@@ -51,6 +51,7 @@ import {
 } from "@/schema";
 
 import { CreateLessonDialog } from "./_components/create-lesson-dialog";
+import { DeleteLessonButton } from "./_components/delete-lesson-button";
 import { EnrollStudentDialog } from "./_components/enroll-student-dialog";
 import { UnenrollStudentButton } from "./_components/unenroll-student-button";
 
@@ -166,11 +167,7 @@ export default async function CoursePage({
               </EmptyHeader>
               {isStaff && (
                 <EmptyContent>
-                  <CreateLessonDialog
-                    courseId={course.id}
-                    currentCount={0}
-                    organizationId={activeOrganization.id}
-                  />
+                  <CreateLessonDialog courseId={course.id} currentCount={0} />
                 </EmptyContent>
               )}
             </Empty>
@@ -178,7 +175,7 @@ export default async function CoursePage({
             lessons.map((lesson, idx) => (
               <Card key={lesson.id}>
                 <CardHeader>
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-4">
                     <div>
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         Módulo {lesson.orderIndex || idx + 1}
@@ -192,26 +189,40 @@ export default async function CoursePage({
                         </CardDescription>
                       )}
                     </div>
-                    <Link
-                      className={buttonVariants({
-                        size: "sm",
-                        variant: "outline",
-                      })}
-                      href={`/organizations/courses/${course.id}/lessons/${lesson.id}`}
-                    >
-                      Veja detalhes sobre o módulo
-                    </Link>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Link
+                        className={buttonVariants({
+                          size: "sm",
+                          variant: "outline",
+                        })}
+                        href={`/organizations/courses/${course.id}/lessons/${lesson.id}`}
+                      >
+                        Veja detalhes sobre o módulo
+                      </Link>
+                      {isStaff && (
+                        <>
+                          <CreateLessonDialog
+                            courseId={course.id}
+                            lesson={lesson}
+                          />
+                          <DeleteLessonButton
+                            courseId={course.id}
+                            lessonId={lesson.id}
+                            lessonTitle={lesson.title}
+                          />
+                        </>
+                      )}
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent>
                   <LabList lessonId={lesson.id} />
                 </CardContent>
-                <CardFooter className="self-end">
-                  <CreateLessonDialog
-                    courseId={course.id}
-                    organizationId={activeOrganization.id}
-                  />
-                </CardFooter>
+                {isStaff && (
+                  <CardFooter className="self-end">
+                    <CreateLessonDialog courseId={course.id} />
+                  </CardFooter>
+                )}
               </Card>
             ))
           )}
