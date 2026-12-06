@@ -1,13 +1,15 @@
 "use client";
 
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Plus } from "lucide-react";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect } from "react";
 import { toast } from "sonner";
 
 import { addOrganizationAction } from "@/actions";
 import {
   Button,
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -23,26 +25,26 @@ import {
 } from "@/components/ui";
 
 export function AddOrganizationDialog() {
-  const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useActionState(
     addOrganizationAction,
     Object.create(null),
   );
+  const handle = DialogPrimitive.createHandle();
 
   useEffect(() => {
     if (state.success) {
       toast.success("Instituição criada com sucesso!");
-      setOpen(false);
+      handle.close();
     } else if (state.errors) {
       const errorList = Object.values(state.errors).flat() as unknown[];
       if (errorList.length > 0 && typeof errorList[0] === "string") {
         toast.error(errorList[0]);
       }
     }
-  }, [state]);
+  }, [state, handle]);
 
   return (
-    <Dialog onOpenChange={setOpen} open={open}>
+    <Dialog handle={handle}>
       <DialogTrigger
         render={
           <Button>
@@ -54,8 +56,8 @@ export function AddOrganizationDialog() {
         <DialogHeader>
           <DialogTitle>Criar Nova Instituição</DialogTitle>
           <DialogDescription>
-            Configure uma organização educacional para gerenciar cursos, professores,
-            alunos e orçamentos de computação em nuvem.
+            Configure uma organização educacional para gerenciar cursos,
+            professores, alunos e orçamentos de computação em nuvem.
           </DialogDescription>
         </DialogHeader>
 
@@ -76,7 +78,11 @@ export function AddOrganizationDialog() {
 
             <Field data-invalid={Boolean(state.errors?.slug)}>
               <FieldLabel htmlFor="org-slug">Slug / Identificador</FieldLabel>
-              <Input id="org-slug" name="slug" placeholder="Ex: engenharia-software" />
+              <Input
+                id="org-slug"
+                name="slug"
+                placeholder="Ex: engenharia-software"
+              />
               {state.errors?.slug && (
                 <FieldError errors={[{ message: state.errors.slug[0] }]} />
               )}
@@ -94,7 +100,9 @@ export function AddOrganizationDialog() {
 
             <div className="grid grid-cols-2 gap-4">
               <Field data-invalid={Boolean(state.errors?.monthlyBudget)}>
-                <FieldLabel htmlFor="org-budget">Orçamento Mensal ($)</FieldLabel>
+                <FieldLabel htmlFor="org-budget">
+                  Orçamento Mensal ($)
+                </FieldLabel>
                 <Input
                   defaultValue={1000}
                   id="org-budget"
@@ -130,14 +138,13 @@ export function AddOrganizationDialog() {
           </FieldGroup>
 
           <DialogFooter className="mt-6">
-            <Button
-              disabled={pending}
-              onClick={() => setOpen(false)}
-              type="button"
-              variant="outline"
-            >
-              Cancelar
-            </Button>
+            <DialogClose
+              render={
+                <Button disabled={pending} type="button" variant="outline">
+                  Cancelar
+                </Button>
+              }
+            />
             <Button disabled={pending} type="submit">
               {pending ? "Criando..." : "Criar Instituição"}
             </Button>

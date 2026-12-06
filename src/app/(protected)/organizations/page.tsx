@@ -7,6 +7,7 @@ import { unauthorized } from "next/navigation";
 import {
   buttonVariants,
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -83,15 +84,17 @@ export default async function OrganizationsPage() {
                 key={id}
               >
                 <CardHeader>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <School className="size-5" />
-                    </div>
-                  </div>
-                  <CardTitle className="mt-3 text-lg">{name}</CardTitle>
+                  <CardTitle>{name}</CardTitle>
                   <CardDescription className="line-clamp-2">
                     {slug}
                   </CardDescription>
+                  <CardAction>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <School className="size-5" />
+                      </div>
+                    </div>
+                  </CardAction>
                 </CardHeader>
                 <CardContent>{metadata}</CardContent>
                 <CardFooter>

@@ -2,7 +2,7 @@
 
 import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { headers as nextHeaders } from "next/headers";
 import { forbidden, unauthorized } from "next/navigation";
 import { ZodError } from "zod";
 
@@ -26,13 +26,19 @@ export async function addOrganizationAction(
   _prevState: State,
   formData: FormData,
 ) {
-  const reqHeaders = await headers();
-  const session = await auth.api.getSession({ headers: reqHeaders });
+  const headers = await nextHeaders();
+  const session = await auth.api.getSession({ headers });
   if (session?.user.role !== "admin") forbidden();
 
   try {
     const { description, maxConcurrentLabs, monthlyBudget, name, slug } =
-      createOrganizationValidation.parse(formData);
+      createOrganizationValidation.parse({
+        description: formData.get("description"),
+        maxConcurrentLabs: formData.get("maxConcurrentLabs"),
+        monthlyBudget: formData.get("monthlyBudget"),
+        name: formData.get("name"),
+        slug: formData.get("slug"),
+      });
 
     const [newOrg] = await database
       .insert(organization)
@@ -67,7 +73,7 @@ export async function updateBudgetAction(
   organizationId: string,
   formData: FormData,
 ) {
-  const reqHeaders = await headers();
+  const reqHeaders = await nextHeaders();
   const session = await auth.api.getSession({ headers: reqHeaders });
   if (!session) forbidden();
 
@@ -116,7 +122,7 @@ export async function updateOrganizationSettingsAction(
   _previousState: OrganizationSettingsActionState,
   formData: FormData,
 ): Promise<OrganizationSettingsActionState> {
-  const reqHeaders = await headers();
+  const reqHeaders = await nextHeaders();
   const session = await auth.api.getSession({ headers: reqHeaders });
   if (!session) unauthorized();
 
