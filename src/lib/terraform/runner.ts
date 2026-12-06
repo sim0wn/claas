@@ -5,6 +5,7 @@ import type { CostEstimate } from "@/lib/cost/types";
 import { estimateAwsCosts } from "@/lib/cost/aws-adapter";
 import { parseTerraformPlanResources } from "@/lib/cost/terraform-plan";
 import { database } from "@/lib/database";
+import { parseTerraformPlanProgressLine } from "@/lib/terraform/plan-progress";
 import {
   cloudCredential as cloudCredentialTable,
   deploymentLog as deploymentLogTable,
@@ -23,7 +24,12 @@ import type {
   TerraformRunResult,
 } from "./types";
 
-import { getTerraformExecutor, type TerraformWorkspace } from "./executor";
+import {
+  getTerraformExecutor,
+  type TerraformOutputHandler,
+  type TerraformOutputStream,
+  type TerraformWorkspace,
+} from "./executor";
 import { terraformJsonWithCredentials } from "./provider-config";
 
 export class TerraformRunner {
@@ -108,10 +114,7 @@ export class TerraformRunner {
         );
 
         await this.log("plan", "Refreshing and saving Terraform plan...");
-        const plan = await this.execute(
-          "terraform plan -no-color -out=tfplan",
-          env,
-        );
+        const plan = await this.executePlan(env);
         await this.log(
           "plan",
           summarizeTerraformOutput(plan.stdout || plan.stderr),
@@ -298,10 +301,7 @@ export class TerraformRunner {
       );
 
       await this.log("plan", "Refreshing and saving Terraform plan...");
-      const plan = await this.execute(
-        "terraform plan -no-color -out=tfplan",
-        env,
-      );
+      const plan = await this.executePlan(env);
       await this.log(
         "plan",
         summarizeTerraformOutput(plan.stdout || plan.stderr),
@@ -354,6 +354,7 @@ export class TerraformRunner {
   private async execute(
     command: string,
     env: NodeJS.ProcessEnv,
+    onOutput?: TerraformOutputHandler,
   ): Promise<{ stderr: string; stdout: string }> {
     if (!this.workspace) {
       throw new Error("Terraform workspace has not been initialized.");
@@ -377,7 +378,7 @@ export class TerraformRunner {
     }, 60_000);
 
     try {
-      return await this.workspace.execute(command, env);
+      return await this.workspace.execute(command, env, onOutput);
     } catch (error) {
       if (typeof error === "object" && error !== null) {
         const commandError = error as {
@@ -396,6 +397,73 @@ export class TerraformRunner {
       throw error;
     } finally {
       clearInterval(heartbeat);
+    }
+  }
+
+  private async executePlan(
+    env: NodeJS.ProcessEnv,
+  ): Promise<{ stderr: string; stdout: string }> {
+    const startedAt = Date.now();
+    const refreshedResources = new Set<string>();
+    const readDataSources = new Set<string>();
+    let pendingLine = "";
+    let latestProgress: null | string = null;
+    let loggingProgress = false;
+
+    const onOutput: TerraformOutputHandler = (
+      stream: TerraformOutputStream,
+      chunk: string,
+    ) => {
+      if (stream !== "stdout") return;
+      const lines = `${pendingLine}${chunk}`.split(/\r?\n/);
+      pendingLine = lines.pop() ?? "";
+
+      for (const line of lines) {
+        const progress = parseTerraformPlanProgressLine(line);
+        if (progress?.kind === "data-source-read") {
+          readDataSources.add(progress.address);
+          latestProgress = "Terraform is reading data sources.";
+        } else if (progress?.kind === "resource-refresh") {
+          refreshedResources.add(progress.address);
+          latestProgress = "Terraform is refreshing resource state.";
+        }
+      }
+    };
+
+    if (this.executor.kind !== "local") {
+      return this.execute("terraform plan -no-color -out=tfplan", env);
+    }
+
+    const progressInterval = setInterval(() => {
+      if (loggingProgress) return;
+      const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
+      const progress = latestProgress
+        ? `${latestProgress} ${refreshedResources.size} resources refreshed and ${readDataSources.size} data sources read so far.`
+        : "Terraform has not emitted resource refresh or data-source progress yet.";
+      loggingProgress = true;
+      void this.log(
+        "plan",
+        `Terraform plan is still running (${elapsedSeconds}s elapsed). ${progress} If it remains here, check provider/API connectivity, credentials, data sources, and state locking.`,
+      )
+        .catch((error: unknown) => {
+          console.error(
+            `Failed to persist Terraform plan progress for deployment ${this.deploymentId}:`,
+            error,
+          );
+        })
+        .finally(() => {
+          loggingProgress = false;
+        });
+    }, 30_000);
+
+    try {
+      return await this.execute(
+        "terraform plan -no-color -out=tfplan",
+        env,
+        onOutput,
+      );
+    } finally {
+      clearInterval(progressInterval);
     }
   }
 

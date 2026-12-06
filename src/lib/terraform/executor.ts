@@ -1,13 +1,11 @@
-import { Sandbox } from "@vercel/sandbox";
+import type { Sandbox as VercelSandbox } from "@vercel/sandbox";
+
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import { getEnv } from "@/config";
-
-const execFileAsync = promisify(execFile);
 
 export type TerraformCommandResult = {
   stderr: string;
@@ -19,11 +17,19 @@ export interface TerraformExecutor {
   readonly kind: "local" | "vercel";
 }
 
+export type TerraformOutputHandler = (
+  stream: TerraformOutputStream,
+  chunk: string,
+) => void;
+
+export type TerraformOutputStream = "stderr" | "stdout";
+
 export interface TerraformWorkspace {
   close(): Promise<void>;
   execute(
     command: string,
     env: NodeJS.ProcessEnv,
+    onOutput?: TerraformOutputHandler,
   ): Promise<TerraformCommandResult>;
   readFile(fileName: string): Promise<null | string>;
   remove(): Promise<void>;
@@ -55,12 +61,32 @@ class LocalTerraformWorkspace implements TerraformWorkspace {
   async execute(
     command: string,
     env: NodeJS.ProcessEnv,
+    onOutput?: TerraformOutputHandler,
   ): Promise<TerraformCommandResult> {
     const [executable, ...args] = splitCommand(command);
-    return execFileAsync(executable, args, {
-      cwd: this.rootPath,
-      env,
-      maxBuffer: 20 * 1024 * 1024,
+    return new Promise((resolve, reject) => {
+      const child = execFile(
+        executable,
+        args,
+        {
+          cwd: this.rootPath,
+          env,
+          maxBuffer: 20 * 1024 * 1024,
+        },
+        (error, stdout, stderr) => {
+          if (error) {
+            reject(Object.assign(error, { stderr, stdout }));
+            return;
+          }
+          resolve({ stderr, stdout });
+        },
+      );
+      child.stdout?.on("data", (chunk: Buffer) =>
+        onOutput?.("stdout", chunk.toString()),
+      );
+      child.stderr?.on("data", (chunk: Buffer) =>
+        onOutput?.("stderr", chunk.toString()),
+      );
     });
   }
 
@@ -93,6 +119,7 @@ class VercelTerraformExecutor implements TerraformExecutor {
 
   async createWorkspace(): Promise<TerraformWorkspace> {
     const env = getEnv();
+    const { Sandbox } = await import("@vercel/sandbox");
     const sandbox = await Sandbox.create({
       image: env.TERRAFORM_SANDBOX_IMAGE,
       name: `claas-${this.deploymentId}-${randomUUID()}`,
@@ -126,7 +153,7 @@ class VercelTerraformExecutor implements TerraformExecutor {
 
 class VercelTerraformWorkspace implements TerraformWorkspace {
   constructor(
-    private readonly sandbox: Sandbox,
+    private readonly sandbox: VercelSandbox,
     readonly rootPath: string,
   ) {}
 
