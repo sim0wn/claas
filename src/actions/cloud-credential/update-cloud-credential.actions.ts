@@ -7,6 +7,7 @@ import { forbidden, unauthorized } from "next/navigation";
 import * as z from "zod";
 
 import { auth } from "@/lib";
+import { isMissingAwsSessionToken } from "@/lib/cloud-credential-validation";
 import { database } from "@/lib/database";
 import { cloudCredential } from "@/schema";
 
@@ -19,6 +20,7 @@ const updateCloudCredentialSchema = z.object({
   provider: z.enum(["aws", "gcp", "azure", "local"]),
   region: z.string().trim().min(1, "Informe a região."),
   secretKey: z.string().trim().optional(),
+  sessionToken: z.string().trim().optional(),
   subscriptionId: z.string().trim().optional(),
   tenantId: z.string().trim().optional(),
 });
@@ -35,6 +37,7 @@ export async function updateCloudCredentialAction(
     provider: formData.get("provider"),
     region: formData.get("region"),
     secretKey: formData.get("secretKey") || undefined,
+    sessionToken: formData.get("sessionToken") || undefined,
     subscriptionId: formData.get("subscriptionId") || undefined,
     tenantId: formData.get("tenantId") || undefined,
   });
@@ -50,6 +53,7 @@ export async function updateCloudCredentialAction(
     .select({
       accessKeyId: cloudCredential.accessKeyId,
       secretKey: cloudCredential.secretKey,
+      sessionToken: cloudCredential.sessionToken,
       subscriptionId: cloudCredential.subscriptionId,
       tenantId: cloudCredential.tenantId,
     })
@@ -75,6 +79,13 @@ export async function updateCloudCredentialAction(
     parsed.data.subscriptionId ??
     currentCredential[0].subscriptionId ??
     undefined;
+  const accessKeyId =
+    parsed.data.accessKeyId ?? currentCredential[0].accessKeyId ?? undefined;
+  const sessionToken =
+    parsed.data.provider !== "aws"
+      ? null
+      : (parsed.data.sessionToken ??
+        (parsed.data.accessKeyId ? null : currentCredential[0].sessionToken));
   if (parsed.data.provider === "azure" && (!tenantId || !subscriptionId)) {
     return {
       errors: {
@@ -86,15 +97,29 @@ export async function updateCloudCredentialAction(
       success: false,
     };
   }
+  if (
+    parsed.data.provider === "aws" &&
+    isMissingAwsSessionToken(accessKeyId, sessionToken)
+  ) {
+    return {
+      errors: {
+        sessionToken: [
+          "Informe o AWS session token para credenciais temporárias.",
+        ],
+      },
+      success: false,
+    };
+  }
 
   const [updatedCredential] = await database
     .update(cloudCredential)
     .set({
-      accessKeyId: parsed.data.accessKeyId ?? currentCredential[0].accessKeyId,
+      accessKeyId,
       name: parsed.data.name,
       provider: parsed.data.provider,
       region: parsed.data.region,
       secretKey: parsed.data.secretKey ?? currentCredential[0].secretKey,
+      sessionToken,
       subscriptionId,
       tenantId,
       updatedAt: new Date(),

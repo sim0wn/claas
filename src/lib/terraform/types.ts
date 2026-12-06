@@ -19,6 +19,7 @@ export type CloudCredentialRecord = {
   provider: string; // 'aws' | 'gcp' | 'azure' | 'local'
   region: null | string;
   secretKey: null | string;
+  sessionToken: null | string;
   subscriptionId: null | string;
   tenantId: null | string;
 };

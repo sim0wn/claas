@@ -30,6 +30,7 @@ import {
   type TerraformOutputStream,
   type TerraformWorkspace,
 } from "./executor";
+import { parseTerraformOutputs } from "./outputs";
 import { terraformJsonWithCredentials } from "./provider-config";
 
 export class TerraformRunner {
@@ -137,7 +138,10 @@ export class TerraformRunner {
       );
 
       const outputResult = await this.execute("terraform output -json", env);
-      const outputRecords = parseTerraformOutputs(outputResult.stdout);
+      const outputRecords = parseTerraformOutputs(
+        outputResult.stdout,
+        this.credential?.sessionToken,
+      );
       await persistTerraformOutputs(this.deploymentId, outputRecords);
       await this.log(
         "output",
@@ -325,7 +329,7 @@ export class TerraformRunner {
         `Cost estimation failed; using the lab cost fallback: ${this.sanitize(terraformErrorMessage(error))}`,
         "error",
       );
-      throw error;
+      throw new Error(this.sanitize(terraformErrorMessage(error)));
     } finally {
       if (!reuseForApply) await this.finishWorkspace(true);
     }
@@ -590,6 +594,7 @@ export class TerraformRunner {
     return [
       this.credential?.accessKeyId,
       this.credential?.secretKey,
+      this.credential?.sessionToken,
       this.credential?.subscriptionId,
       this.credential?.tenantId,
     ]
@@ -643,23 +648,6 @@ export function evaluateAssertions(
     totalCount: assertions?.length || 0,
     totalScore: maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 100,
   };
-}
-
-function parseTerraformOutputs(raw: string): TerraformOutputRecord[] {
-  const parsed = JSON.parse(raw) as Record<
-    string,
-    { sensitive?: boolean; type?: unknown; value?: unknown }
-  >;
-
-  return Object.entries(parsed).map(([key, output]) => ({
-    key,
-    sensitive: output.sensitive === true,
-    type:
-      typeof output.type === "string"
-        ? output.type
-        : JSON.stringify(output.type ?? typeof output.value),
-    value: output.value,
-  }));
 }
 
 async function persistTerraformOutputs(

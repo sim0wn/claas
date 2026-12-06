@@ -330,6 +330,37 @@ function CloudCredentialFormDialog({
               )}
             </Field>
 
+            {provider === "aws" && (
+              <Field data-invalid={Boolean(state.errors?.sessionToken)}>
+                <FieldLabel
+                  htmlFor={`credential-session-token-${credential?.id || "new"}`}
+                >
+                  AWS session token (opcional)
+                </FieldLabel>
+                <div className="relative">
+                  <KeyRound className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+                  <Input
+                    autoComplete="new-password"
+                    className="pl-9"
+                    defaultValue=""
+                    id={`credential-session-token-${credential?.id || "new"}`}
+                    name="sessionToken"
+                    placeholder={
+                      credential
+                        ? "Deixe vazio para manter o token atual"
+                        : "Necessário para credenciais temporárias"
+                    }
+                    type={showSecrets ? "text" : "password"}
+                  />
+                </div>
+                {state.errors?.sessionToken && (
+                  <FieldError
+                    errors={[{ message: state.errors.sessionToken[0] }]}
+                  />
+                )}
+              </Field>
+            )}
+
             <Button
               onClick={() => setShowSecrets((visible) => !visible)}
               type="button"

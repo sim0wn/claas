@@ -98,6 +98,7 @@ function providerAttributes(
           ? { access_key: credential.accessKeyId }
           : {}),
         ...(credential.secretKey ? { secret_key: credential.secretKey } : {}),
+        ...(credential.sessionToken ? { token: credential.sessionToken } : {}),
         ...(credential.region ? { region: credential.region } : {}),
       };
     case "azure":
