@@ -53,6 +53,7 @@ export async function addOrganizationAction(
 
     await database.insert(member).values({
       organizationId: newOrg.id,
+      role: "owner",
       userId: session.user.id,
     });
 

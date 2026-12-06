@@ -123,7 +123,7 @@ export const member = snakeCase.table(
     organizationId: uuid()
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    role: text().default("student").notNull(),
+    role: text().default("user").notNull(),
     updatedAt: timestamp()
       .defaultNow()
       .$onUpdate(() => new Date())
@@ -151,7 +151,7 @@ export const invitation = snakeCase.table(
     organizationId: uuid()
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    role: text().default("student").notNull(),
+    role: text().default("user").notNull(),
     status: text().default("pending").notNull(),
     token: text().unique(),
     updatedAt: timestamp()
