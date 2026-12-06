@@ -3,7 +3,7 @@ export function MagicLinkMail({ magicLink }: { magicLink: string }) {
     <div>
       <p>Click here to access your CLaaS account:</p>
       <p>
-        <a href="{magiClink}">{magicLink}</a>
+        <a href={magicLink}>{magicLink}</a>
       </p>
     </div>
   );

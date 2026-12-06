@@ -10,7 +10,7 @@ export function InviteMail({
       <p>You&apos;ve been invited to {organization}</p>
       <p>Click here to access your CLaaS account:</p>
       <p>
-        <a href="{magiClink}">{magicLink}</a>
+        <a href={magicLink}>{magicLink}</a>
       </p>
     </div>
   );
