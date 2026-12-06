@@ -7,7 +7,7 @@ const envSchema = z.object({
     .default("MGoZ+BiX2JcFENxboJJZxmfw1xe+vvR6YboobpPhEoI="),
   BETTER_AUTH_URL: z.url().default("http://127.0.0.1:3000"),
   DATABASE_URL: z.url(),
-  NEXT_PUBLIC_VERCEL_URL: z.url().optional(),
+  NEXT_PUBLIC_VERCEL_URL: z.hostname().optional(),
   RESEND_API_KEY: z.string().optional(),
   TERRAFORM_SANDBOX_IMAGE: z.string().optional(),
   TERRAFORM_WORKSPACE_DIR: z.string().default("/tmp/claas-deployments"),
