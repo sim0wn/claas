@@ -27,6 +27,7 @@ import { getTerraformExecutor, type TerraformWorkspace } from "./executor";
 import { terraformJsonWithCredentials } from "./provider-config";
 
 export class TerraformRunner {
+  private costPlanReady = false;
   private credential: CloudCredentialRecord | null = null;
   private events: ProvisioningLogEvent[] = [];
   private readonly executor;
@@ -38,22 +39,36 @@ export class TerraformRunner {
   }
 
   async apply(): Promise<TerraformRunResult> {
-    this.resetRunState();
-    const record = await this.loadDeployment();
+    this.resetRunState(this.costPlanReady && this.workspace !== null);
+    const record = await this.loadDeployment().catch(async (error: unknown) => {
+      await this.discardCostEstimate();
+      throw error;
+    });
     if (!record) {
+      await this.discardCostEstimate();
       return this.failure("Deployment record not found in database.");
     }
 
     this.credential = record.credential;
-    await this.log("plan", "Initializing deployment workspace and checking prerequisites...");
+    try {
+      await this.log(
+        "plan",
+        "Initializing deployment workspace and checking prerequisites...",
+      );
+    } catch (error) {
+      await this.discardCostEstimate();
+      throw error;
+    }
 
     if (!record.lab.blueprint?.trim()) {
+      await this.discardCostEstimate();
       await this.log("plan", "The lab has no Terraform blueprint configured.", "error");
       await this.updateDeployment({ status: "failed" });
       return this.failure("O laboratório não possui um blueprint Terraform.");
     }
 
     if (record.lab.cloudCredentialId && !this.credential) {
+      await this.discardCostEstimate();
       await this.log(
         "plan",
         "The configured cloud credential is missing or inactive.",
@@ -65,26 +80,51 @@ export class TerraformRunner {
 
     let result: TerraformRunResult;
     try {
-      await this.prepareWorkspace(
-        record.lab.blueprint,
-        record.lab.bootstrap,
-        record.deployment.tfState,
-      );
+      const reuseCostPlan = this.costPlanReady && this.workspace !== null;
+      if (!reuseCostPlan) {
+        await this.prepareWorkspace(
+          record.lab.blueprint,
+          record.lab.bootstrap,
+          record.deployment.tfState,
+        );
+      }
       await this.logCredential();
       await this.assertTerraformAvailable();
 
       const env = this.commandEnvironment();
-      await this.log("init", "Executing: terraform init -no-color");
-      const init = await this.execute("terraform init -no-color", env);
-      await this.log("init", summarizeTerraformOutput(init.stdout || init.stderr), "success");
+      if (reuseCostPlan) {
+        await this.log(
+          "plan",
+          "Reusing the refreshed Terraform plan used for cost estimation.",
+          "success",
+        );
+      } else {
+        await this.log("init", "Executing: terraform init -no-color");
+        const init = await this.execute("terraform init -no-color", env);
+        await this.log(
+          "init",
+          summarizeTerraformOutput(init.stdout || init.stderr),
+          "success",
+        );
 
-      await this.log("plan", "Executing: terraform plan -no-color");
-      const plan = await this.execute("terraform plan -no-color", env);
-      await this.log("plan", summarizeTerraformOutput(plan.stdout || plan.stderr), "success");
+        await this.log("plan", "Refreshing and saving Terraform plan...");
+        const plan = await this.execute(
+          "terraform plan -no-color -out=tfplan",
+          env,
+        );
+        await this.log(
+          "plan",
+          summarizeTerraformOutput(plan.stdout || plan.stderr),
+          "success",
+        );
+      }
 
-      await this.log("apply", "Executing: terraform apply -auto-approve -no-color");
+      await this.log(
+        "apply",
+        "Executing: terraform apply -no-color tfplan",
+      );
       const applied = await this.execute(
-        "terraform apply -auto-approve -no-color",
+        "terraform apply -no-color tfplan",
         env,
       );
       await this.log(
@@ -218,14 +258,30 @@ export class TerraformRunner {
     return result;
   }
 
+  async discardCostEstimate(): Promise<void> {
+    if (!this.costPlanReady) return;
+    await this.finishWorkspace(true);
+  }
+
   async estimateCost(ttlMinutes: number): Promise<CostEstimate | null> {
+    await this.discardCostEstimate();
     this.resetRunState();
     const record = await this.loadDeployment();
     if (!record?.lab.blueprint?.trim()) return null;
     this.credential = record.credential;
     await this.log("estimate", "Estimating deployment cost before provisioning...");
 
+    if (this.credential?.provider !== "aws") {
+      await this.log(
+        "estimate",
+        "AWS pricing is unavailable for this credential; using the lab cost fallback.",
+      );
+      return null;
+    }
+
+    let reuseForApply = false;
     try {
+      await this.log("estimate", "Preparing Terraform workspace...");
       await this.prepareWorkspace(
         record.lab.blueprint,
         record.lab.bootstrap,
@@ -233,18 +289,45 @@ export class TerraformRunner {
       );
       const env = this.commandEnvironment();
       await this.assertTerraformAvailable();
-      await this.execute("terraform init -no-color", env);
-      await this.execute("terraform plan -no-color -out=tfplan", env);
+      await this.log("init", "Executing: terraform init -no-color");
+      const init = await this.execute("terraform init -no-color", env);
+      await this.log(
+        "init",
+        summarizeTerraformOutput(init.stdout || init.stderr),
+        "success",
+      );
+
+      await this.log("plan", "Refreshing and saving Terraform plan...");
+      const plan = await this.execute(
+        "terraform plan -no-color -out=tfplan",
+        env,
+      );
+      await this.log(
+        "plan",
+        summarizeTerraformOutput(plan.stdout || plan.stderr),
+        "success",
+      );
+
+      await this.log("estimate", "Reading resources from the Terraform plan...");
       const { stdout } = await this.execute("terraform show -json tfplan", env);
       const resources = parseTerraformPlanResources(JSON.parse(stdout));
-      if (this.credential?.provider !== "aws") return null;
-      return estimateAwsCosts({
+      const estimate = estimateAwsCosts({
         region: this.credential.region ?? "us-east-1",
         resources,
         ttlMinutes,
       });
+      reuseForApply = this.executor.kind === "local";
+      this.costPlanReady = reuseForApply;
+      return estimate;
+    } catch (error) {
+      await this.log(
+        "estimate",
+        `Cost estimation failed; using the lab cost fallback: ${this.sanitize(terraformErrorMessage(error))}`,
+        "error",
+      );
+      throw error;
     } finally {
-      await this.finishWorkspace();
+      if (!reuseForApply) await this.finishWorkspace(true);
     }
   }
 
@@ -327,6 +410,7 @@ export class TerraformRunner {
 
   private async finishWorkspace(remove = false): Promise<void> {
     const workspace = this.workspace;
+    this.costPlanReady = false;
     if (!workspace) return;
     this.workspace = null;
 
@@ -424,11 +508,14 @@ export class TerraformRunner {
     await this.workspace.writeFile("main.tf.json", jsonConfiguration);
   }
 
-  private resetRunState(): void {
+  private resetRunState(preserveWorkspace = false): void {
     this.events = [];
     this.credential = null;
-    this.originalBlueprint = null;
-    this.workspace = null;
+    if (!preserveWorkspace) {
+      this.costPlanReady = false;
+      this.originalBlueprint = null;
+      this.workspace = null;
+    }
   }
 
   private sanitize(message: string): string {

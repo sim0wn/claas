@@ -197,6 +197,16 @@ export async function deployLabAction(
   let estimatedCost = fallbackEstimatedCost;
   let estimateMetadata: Record<string, unknown> | undefined;
   const terraformRunner = new TerraformRunner(newDeployment.id);
+  const discardCostEstimate = async () => {
+    try {
+      await terraformRunner.discardCostEstimate();
+    } catch (error) {
+      console.error(
+        `Failed to clean up Terraform cost-estimation workspace for deployment ${newDeployment.id}:`,
+        error,
+      );
+    }
+  };
   try {
     const cloudEstimate = await terraformRunner.estimateCost(
       lab.ttlMinutes || 120,
@@ -216,16 +226,24 @@ export async function deployLabAction(
     }
   } catch (error) {
     console.warn("AWS cost estimation unavailable; using lab fallback:", error);
+    await discardCostEstimate();
   }
 
-  const reserved = await reserveDeploymentBudget({
-    deploymentId: newDeployment.id,
-    estimatedCost,
-    labId,
-    metadata: estimateMetadata,
-    organizationId: organization.id,
-  });
+  let reserved: boolean;
+  try {
+    reserved = await reserveDeploymentBudget({
+      deploymentId: newDeployment.id,
+      estimatedCost,
+      labId,
+      metadata: estimateMetadata,
+      organizationId: organization.id,
+    });
+  } catch (error) {
+    await discardCostEstimate();
+    throw error;
+  }
   if (!reserved) {
+    await discardCostEstimate();
     await database
       .delete(deploymentTable)
       .where(eq(deploymentTable.id, newDeployment.id));
