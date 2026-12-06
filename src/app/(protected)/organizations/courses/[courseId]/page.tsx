@@ -152,7 +152,7 @@ export default async function CoursePage({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="curriculum">
+        <TabsContent className="flex flex-col gap-4" value="curriculum">
           {lessons.length === 0 ? (
             <Empty>
               <EmptyHeader>
@@ -178,7 +178,7 @@ export default async function CoursePage({
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Módulo {lesson.orderIndex || idx + 1}
+                        Módulo {idx + 1}
                       </span>
                       <CardTitle className="text-xl mt-1">
                         {lesson.title}
