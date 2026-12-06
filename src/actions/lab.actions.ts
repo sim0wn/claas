@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, desc, eq, exists, isNull, notExists, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers as nextHeaders } from "next/headers";
 import { forbidden, unauthorized } from "next/navigation";
@@ -242,6 +242,138 @@ export async function createLabAction(
     labId: newLab.id,
     success: true,
   };
+}
+
+export async function deleteLabAction(
+  labIdInput: number,
+  courseIdInput: string,
+  lessonIdInput: number,
+): Promise<{ error?: string; success: boolean }> {
+  const headers = await nextHeaders();
+  const session = await auth.api.getSession({ headers });
+  if (!session) unauthorized();
+
+  const organization = await auth.api.getOrganization({ headers });
+  if (!organization) unauthorized();
+
+  const { role } = await auth.api.getActiveMemberRole({ headers });
+  if (
+    role !== "owner" &&
+    role !== "admin" &&
+    session.user.role !== "admin"
+  ) {
+    forbidden();
+  }
+
+  const parsed = z
+    .object({
+      courseId: z.uuid(),
+      labId: z.number().int().positive(),
+      lessonId: z.number().int().positive(),
+    })
+    .safeParse({
+      courseId: courseIdInput,
+      labId: labIdInput,
+      lessonId: lessonIdInput,
+    });
+
+  if (!parsed.success) {
+    return { error: "Dados do laboratório inválidos.", success: false };
+  }
+
+  const { courseId, labId, lessonId } = parsed.data;
+  const [authorizedLab] = await database
+    .select({ id: labTable.id })
+    .from(labTable)
+    .innerJoin(lessonTable, eq(lessonTable.id, labTable.lessonId))
+    .innerJoin(courseTable, eq(courseTable.id, lessonTable.courseId))
+    .where(
+      and(
+        eq(labTable.id, labId),
+        eq(lessonTable.id, lessonId),
+        eq(courseTable.id, courseId),
+        eq(courseTable.organizationId, organization.id),
+      ),
+    )
+    .limit(1);
+
+  if (!authorizedLab) {
+    return {
+      error: "Laboratório não encontrado neste módulo ou instituição.",
+      success: false,
+    };
+  }
+
+  const [deletedLab] = await database
+    .delete(labTable)
+    .where(
+      and(
+        eq(labTable.id, labId),
+        eq(labTable.lessonId, lessonId),
+        exists(
+          database
+            .select({ id: lessonTable.id })
+            .from(lessonTable)
+            .innerJoin(courseTable, eq(courseTable.id, lessonTable.courseId))
+            .where(
+              and(
+                eq(lessonTable.id, labTable.lessonId),
+                eq(lessonTable.id, lessonId),
+                eq(courseTable.id, courseId),
+                eq(courseTable.organizationId, organization.id),
+              ),
+            ),
+        ),
+        notExists(
+          database
+            .select({ id: deploymentTable.id })
+            .from(deploymentTable)
+            .where(eq(deploymentTable.labId, labTable.id)),
+        ),
+        notExists(
+          database
+            .select({ id: labSubmissionTable.id })
+            .from(labSubmissionTable)
+            .where(eq(labSubmissionTable.labId, labTable.id)),
+        ),
+      ),
+    )
+    .returning();
+
+  if (!deletedLab) {
+    const [deployment, submission] = await Promise.all([
+      database
+        .select({ id: deploymentTable.id })
+        .from(deploymentTable)
+        .where(eq(deploymentTable.labId, labId))
+        .limit(1),
+      database
+        .select({ id: labSubmissionTable.id })
+        .from(labSubmissionTable)
+        .where(eq(labSubmissionTable.labId, labId))
+        .limit(1),
+    ]);
+
+    if (deployment.length > 0 || submission.length > 0) {
+      return {
+        error:
+          "Não é possível excluir um laboratório com histórico de implantações ou entregas.",
+        success: false,
+      };
+    }
+
+    return {
+      error: "Não foi possível excluir o laboratório. Tente novamente.",
+      success: false,
+    };
+  }
+
+  revalidatePath(`/organizations/courses/${courseId}`);
+  revalidatePath(`/organizations/courses/${courseId}/lessons/${lessonId}`);
+  revalidatePath(
+    `/organizations/courses/${courseId}/lessons/${lessonId}/labs/${labId}`,
+  );
+  return { success: true };
 }
 
 export async function gradeSubmissionAction(

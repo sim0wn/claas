@@ -30,6 +30,7 @@ import {
   lesson as lessonTable,
 } from "@/schema";
 
+import { DeleteLabButton } from "./_components/delete-lab-button";
 import { EditLabDialog } from "./_components/edit-lab-dialog";
 
 export default async function LessonPage({
@@ -177,13 +178,23 @@ export default async function LessonPage({
                       {lab.description}
                     </CardDescription>
                     <CardAction>
-                      <EditLabDialog
-                        cloudCredentials={cloudCredentials}
-                        courseId={course.id}
-                        lab={lab}
-                        labId={lab.id}
-                        lessonId={lesson.id}
-                      />
+                      <div className="flex items-center gap-2">
+                        <EditLabDialog
+                          cloudCredentials={cloudCredentials}
+                          courseId={course.id}
+                          lab={lab}
+                          labId={lab.id}
+                          lessonId={lesson.id}
+                        />
+                        {isStaff && (
+                          <DeleteLabButton
+                            courseId={course.id}
+                            labId={lab.id}
+                            labTitle={lab.title}
+                            lessonId={lesson.id}
+                          />
+                        )}
+                      </div>
                     </CardAction>
                   </CardHeader>
                   <CardContent className="space-y-2">
