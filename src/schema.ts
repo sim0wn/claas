@@ -184,6 +184,7 @@ export const cloudCredential = snakeCase.table(
     provider: text().notNull(), // 'aws' | 'gcp' | 'azure' | 'local'
     region: text().default("us-east-1").notNull(),
     secretKey: text(),
+    sessionToken: text(),
     subscriptionId: text(),
     tenantId: text(),
     updatedAt: timestamp()

@@ -6,6 +6,7 @@ import { forbidden, unauthorized } from "next/navigation";
 import * as z from "zod";
 
 import { auth } from "@/lib";
+import { isMissingAwsSessionToken } from "@/lib/cloud-credential-validation";
 import { database } from "@/lib/database";
 import { cloudCredential } from "@/schema";
 
@@ -24,23 +25,35 @@ const createCloudCredentialSchema = z
     provider: providerSchema,
     region: z.string().trim().min(1, "Informe a região."),
     secretKey: z.string().trim().optional(),
+    sessionToken: z.string().trim().optional(),
     subscriptionId: z.string().trim().optional(),
     tenantId: z.string().trim().optional(),
   })
   .superRefine((credential, context) => {
-    if (credential.provider !== "azure") return;
-    if (!credential.tenantId) {
-      context.addIssue({
-        code: "custom",
-        message: "Informe o tenant ID do Azure.",
-        path: ["tenantId"],
-      });
+    if (credential.provider === "azure") {
+      if (!credential.tenantId) {
+        context.addIssue({
+          code: "custom",
+          message: "Informe o tenant ID do Azure.",
+          path: ["tenantId"],
+        });
+      }
+      if (!credential.subscriptionId) {
+        context.addIssue({
+          code: "custom",
+          message: "Informe o subscription ID do Azure.",
+          path: ["subscriptionId"],
+        });
+      }
     }
-    if (!credential.subscriptionId) {
+    if (
+      credential.provider === "aws" &&
+      isMissingAwsSessionToken(credential.accessKeyId, credential.sessionToken)
+    ) {
       context.addIssue({
         code: "custom",
-        message: "Informe o subscription ID do Azure.",
-        path: ["subscriptionId"],
+        message: "Informe o AWS session token para credenciais temporárias.",
+        path: ["sessionToken"],
       });
     }
   });
@@ -56,6 +69,7 @@ export async function createCloudCredentialAction(
     provider: formData.get("provider"),
     region: formData.get("region"),
     secretKey: formData.get("secretKey") || undefined,
+    sessionToken: formData.get("sessionToken") || undefined,
     subscriptionId: formData.get("subscriptionId") || undefined,
     tenantId: formData.get("tenantId") || undefined,
   });
@@ -76,6 +90,8 @@ export async function createCloudCredentialAction(
       provider: parsed.data.provider,
       region: parsed.data.region,
       secretKey: parsed.data.secretKey,
+      sessionToken:
+        parsed.data.provider === "aws" ? parsed.data.sessionToken : undefined,
       subscriptionId: parsed.data.subscriptionId,
       tenantId: parsed.data.tenantId,
     })
