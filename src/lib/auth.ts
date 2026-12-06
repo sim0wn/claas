@@ -29,9 +29,7 @@ export const auth = betterAuth({
     },
   },
   appName: "CLaaS",
-  baseURL: env.NEXT_PUBLIC_VERCEL_URL
-    ? `https://${env.NEXT_PUBLIC_VERCEL_URL}`
-    : env.BETTER_AUTH_URL,
+  baseURL: env.VERCEL_URL ? `https://${env.VERCEL_URL}` : env.BETTER_AUTH_URL,
   database: drizzleAdapter(database, {
     provider: "pg",
     schema: {
