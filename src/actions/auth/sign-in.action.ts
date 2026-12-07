@@ -10,9 +10,9 @@ import { signInValidation } from "@/validations";
 export const signInAction = definePublicAction(
   "signIn",
   signInValidation,
-  async ({ email }) => {
+  async ({ callbackURL, email }) => {
     await auth.api.signInMagicLink({
-      body: { callbackURL: "/organizations", email },
+      body: { callbackURL: callbackURL ?? "/organizations", email },
       headers: await nextHeaders(),
     });
     return ok({ email });

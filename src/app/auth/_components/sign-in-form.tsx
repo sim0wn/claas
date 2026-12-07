@@ -22,7 +22,7 @@ import {
 } from "@/components/ui";
 import { fieldError, useActionFeedback } from "@/hooks/use-action-feedback";
 
-export function SignInForm() {
+export function SignInForm({ callbackURL }: { callbackURL?: string }) {
   const [state, formAction, pending] = useActionState(signInAction, null);
   useActionFeedback(state);
 
@@ -37,6 +37,9 @@ export function SignInForm() {
       </CardHeader>
       <CardContent className="space-y-4">
         <form action={formAction} id="sign-in-form">
+          {callbackURL && (
+            <input name="callbackURL" type="hidden" value={callbackURL} />
+          )}
           <Field>
             <FieldLabel htmlFor="email">E-mail</FieldLabel>
             <Input id="email" name="email" type="email" />

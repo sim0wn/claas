@@ -1,7 +1,7 @@
 import { School, ShieldAlert } from "lucide-react";
 import { headers as nextHeaders } from "next/headers";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import {
   Button,
@@ -14,6 +14,7 @@ import {
   CardTitle,
 } from "@/components/ui";
 import { auth } from "@/lib/auth";
+import { organizationRole } from "@/lib/organization-roles";
 
 export default async function InvitePage({
   params,
@@ -22,6 +23,14 @@ export default async function InvitePage({
 }) {
   const { id } = await params;
   const headers = await nextHeaders();
+
+  // Convidado sem sessão: entra por magic link e volta para este convite.
+  const session = await auth.api.getSession({ headers });
+  if (!session) {
+    redirect(
+      `/auth?callbackURL=${encodeURIComponent(`/organizations/invitation/${id}`)}`,
+    );
+  }
 
   const invitation = await auth.api.getInvitation({
     headers,
@@ -58,7 +67,7 @@ export default async function InvitePage({
     );
   }
 
-  const role = invitation.role === "member" ? "estudante" : "professor";
+  const role = organizationRole(invitation.role).label.toLowerCase();
 
   async function onAccept() {
     "use server";

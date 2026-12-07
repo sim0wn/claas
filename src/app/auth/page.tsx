@@ -4,14 +4,21 @@ import Link from "next/link";
 import { redirect, RedirectType } from "next/navigation";
 
 import { auth } from "@/lib";
+import { optionalInternalPath } from "@/validations/auth.validation";
 
 import { SignInForm } from "./_components/sign-in-form";
 
-export default async function AuthPage() {
+export default async function AuthPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ callbackURL?: string }>;
+}) {
+  const { callbackURL } = await searchParams;
+  const destination = optionalInternalPath.parse(callbackURL);
   const headers = await nextHeaders();
 
   const session = await auth.api.getSession({ headers });
-  if (session) redirect("/organizations", RedirectType.replace);
+  if (session) redirect(destination ?? "/organizations", RedirectType.replace);
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-muted/40 p-4">
@@ -31,7 +38,7 @@ export default async function AuthPage() {
             nuvem.
           </p>
         </div>
-        <SignInForm />
+        <SignInForm callbackURL={destination} />
       </div>
     </main>
   );

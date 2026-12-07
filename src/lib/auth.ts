@@ -4,8 +4,7 @@ import { nextCookies } from "better-auth/next-js";
 import { admin, magicLink, organization } from "better-auth/plugins";
 import { jsx } from "react/jsx-runtime";
 
-import { MagicLinkMail } from "@/components/mails";
-import { InviteMail } from "@/components/mails/invite-mail";
+import { InvitationMail, MagicLinkMail } from "@/components/mails";
 import { getEnv } from "@/config";
 import {
   account,
@@ -17,12 +16,18 @@ import {
   verification,
 } from "@/schema";
 
+import { getAppUrl } from "./app-url";
 import { database } from "./database";
 import { createLogger } from "./logger";
-import { resend } from "./resend";
+import { sendMail, singleLine } from "./mail";
+import { formatMailDate, formatTimeLeft } from "./mail-format";
+import { organizationRole } from "./organization-roles";
 
 const env = getEnv();
 const log = createLogger("auth");
+
+const MAGIC_LINK_TTL_SECONDS = 5 * 60;
+const INVITATION_TTL_SECONDS = 48 * 60 * 60;
 
 export const auth = betterAuth({
   advanced: {
@@ -31,7 +36,7 @@ export const auth = betterAuth({
     },
   },
   appName: "CLaaS",
-  baseURL: env.VERCEL_URL ? `https://${env.VERCEL_URL}` : env.BETTER_AUTH_URL,
+  baseURL: getAppUrl(),
   database: drizzleAdapter(database, {
     provider: "pg",
     schema: {
@@ -47,27 +52,28 @@ export const auth = betterAuth({
   plugins: [
     admin(),
     magicLink({
-      async sendMagicLink({ email: to, metadata, url: magicLink }) {
+      expiresIn: MAGIC_LINK_TTL_SECONDS,
+      async sendMagicLink({ email: to, url: magicLink }) {
         if (process.env.NODE_ENV === "development") {
           log.debug({ magicLink, to }, "magic link generated");
         }
         try {
-          await resend.emails.send({
-            from: "CLaaS <noreply@claas.sim0wn.rocks>",
-            react: jsx(metadata?.organization ? InviteMail : MagicLinkMail, {
+          await sendMail({
+            react: jsx(MagicLinkMail, {
+              expiresInMinutes: MAGIC_LINK_TTL_SECONDS / 60,
               magicLink,
-              ...metadata,
             }),
-            subject: "Your CLaaS Magic Link",
+            subject: "Seu link de acesso ao CLaaS",
             to,
           });
         } catch (err) {
-          log.error({ err }, "failed to send email via Resend");
+          log.error({ err }, "failed to send magic link");
         }
       },
     }),
     nextCookies(),
     organization({
+      invitationExpiresIn: INVITATION_TTL_SECONDS,
       requireEmailVerificationOnInvitation: true,
       schema: {
         invitation: {
@@ -135,6 +141,36 @@ export const auth = betterAuth({
             activeTeamId: "activeTeamId",
           },
         },
+      },
+      async sendInvitationEmail({
+        email,
+        id,
+        invitation,
+        inviter,
+        organization,
+      }) {
+        const acceptUrl = `${getAppUrl()}/organizations/invitation/${id}`;
+        if (process.env.NODE_ENV === "development") {
+          log.debug({ acceptUrl, email }, "invitation link generated");
+        }
+        const role = organizationRole(invitation.role);
+        const inviterName = singleLine(inviter.user.name || inviter.user.email);
+        const expiresAt = new Date(invitation.expiresAt);
+        await sendMail({
+          react: jsx(InvitationMail, {
+            acceptUrl,
+            expiresAt: formatMailDate(expiresAt),
+            expiresIn: formatTimeLeft(expiresAt),
+            inviteeEmail: email,
+            inviterEmail: inviter.user.email,
+            inviterName,
+            organizationName: organization.name,
+            roleDescription: role.description,
+            roleLabel: role.label,
+          }),
+          subject: `${inviterName} convidou você para ${singleLine(organization.name)} no CLaaS`,
+          to: email,
+        });
       },
     }),
   ],
