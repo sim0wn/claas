@@ -27,6 +27,13 @@ export {
   CardHeader,
   CardTitle,
 } from "./card";
+export { Checkbox } from "./checkbox";
+export { CodeEditor } from "./code-editor";
+export type {
+  CodeEditorDiagnostic,
+  CodeEditorLanguage,
+  CodeEditorProps,
+} from "./code-editor";
 export {
   Collapsible,
   CollapsibleContent,

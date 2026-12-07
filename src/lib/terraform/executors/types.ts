@@ -56,3 +56,23 @@ export class TerraformUnavailableError extends Error {
     this.name = "TerraformUnavailableError";
   }
 }
+
+/**
+ * Garante que um nome de arquivo fica na raiz do workspace: sem diretórios,
+ * sem `..`, sem byte nulo e sem prefixo `-` (que viraria opção de `rm`).
+ * Os nomes legítimos (`main.tf`, `terraform.tfstate`, scripts do laboratório)
+ * são todos planos; qualquer outra coisa indica entrada não confiável.
+ */
+export function assertWorkspaceFileName(fileName: string): string {
+  if (
+    !fileName ||
+    fileName.startsWith("-") ||
+    fileName.includes("/") ||
+    fileName.includes("\\") ||
+    fileName.includes("\0") ||
+    fileName.includes("..")
+  ) {
+    throw new Error("Nome de arquivo inválido para o workspace.");
+  }
+  return fileName;
+}

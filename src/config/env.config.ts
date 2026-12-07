@@ -8,6 +8,8 @@ const envSchema = z.object({
     .min(16)
     .default("MGoZ+BiX2JcFENxboJJZxmfw1xe+vvR6YboobpPhEoI="),
   BETTER_AUTH_URL: z.url().default("http://127.0.0.1:3000"),
+  BLOB_READ_WRITE_TOKEN: z.string().optional(),
+  BLOB_STORE_ID: z.string().optional(),
   DATABASE_URL: z.url(),
   RESEND_API_KEY: z.string().optional(),
   TERRAFORM_SANDBOX_IMAGE: z.string().optional(),

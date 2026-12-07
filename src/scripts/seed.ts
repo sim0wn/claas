@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { database } from "@/lib/database";
+import { syncLabFiles } from "@/lib/lab/sync-files";
 import {
   assertion,
   cloudCredential,
@@ -312,8 +313,6 @@ output "endpoint_url" {
   description = "URL de acesso ao serviço publicado."
   value       = "http://54.210.14.88:8080"
 }`,
-        bootstrap:
-          "#!/bin/bash\nsudo apt update && sudo apt install -y nginx nodejs\nsudo systemctl restart nginx",
         cloudCredentialId: defaultCredential.id,
         description:
           "In this shared lab, professors and students explore a shared high-availability compute cluster with load balanced ingress.",
@@ -328,6 +327,10 @@ output "endpoint_url" {
       .returning();
 
     sharedLab = createdLab;
+    await seedLabFiles(
+      createdLab.id,
+      "#!/bin/bash\nsudo apt update && sudo apt install -y nginx nodejs\nsudo systemctl restart nginx",
+    );
   }
 
   // Lab 1 learning objectives
@@ -502,8 +505,6 @@ resource "aws_instance" "student_proxy" {
   instance_type = "t3.small"
   tags = { Name = "Student-Proxy-Sandbox" }
 }`,
-        bootstrap:
-          "#!/bin/bash\nsudo apt update && sudo apt install -y nginx\nsudo systemctl enable nginx && sudo systemctl start nginx",
         cloudCredentialId: defaultCredential.id,
         description:
           "Configure your own dedicated reverse proxy and SSL termination gateway with automated test assertions.",
@@ -518,6 +519,10 @@ resource "aws_instance" "student_proxy" {
       .returning();
 
     individualLab = createdLab;
+    await seedLabFiles(
+      createdLab.id,
+      "#!/bin/bash\nsudo apt update && sudo apt install -y nginx\nsudo systemctl enable nginx && sudo systemctl start nginx",
+    );
   }
 
   // Lab 2 learning objectives
@@ -899,6 +904,18 @@ resource "aws_instance" "student_proxy" {
   }
 
   console.info("✅ Database seeded successfully!");
+}
+
+/** Envia o script de exemplo ao Blob; sem armazenamento configurado, apenas avisa. */
+async function seedLabFiles(labId: number, content: string) {
+  try {
+    await syncLabFiles(labId, [{ content, kind: "bash", name: "setup.sh" }]);
+  } catch (error) {
+    console.warn(
+      "⚠️  Arquivos de inicialização não foram enviados (Vercel Blob configurado?):",
+      error instanceof Error ? error.message : error,
+    );
+  }
 }
 
 seed()

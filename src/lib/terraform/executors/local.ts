@@ -6,6 +6,7 @@ import { getEnv } from "@/config";
 
 import { terraformEnvironment } from "./environment";
 import {
+  assertWorkspaceFileName,
   TerraformCommandError,
   type TerraformCommandResult,
   type TerraformExecutor,
@@ -54,7 +55,10 @@ class LocalTerraformWorkspace implements TerraformWorkspace {
 
   async readFile(fileName: string): Promise<null | string> {
     try {
-      return await fs.readFile(path.join(this.rootPath, fileName), "utf-8");
+      return await fs.readFile(
+        path.join(this.rootPath, assertWorkspaceFileName(fileName)),
+        "utf-8",
+      );
     } catch (error) {
       if (isMissingFile(error)) return null;
       throw error;
@@ -66,11 +70,17 @@ class LocalTerraformWorkspace implements TerraformWorkspace {
   }
 
   async removeFile(fileName: string): Promise<void> {
-    await fs.rm(path.join(this.rootPath, fileName), { force: true });
+    await fs.rm(path.join(this.rootPath, assertWorkspaceFileName(fileName)), {
+      force: true,
+    });
   }
 
   async writeFile(fileName: string, contents: string): Promise<void> {
-    await fs.writeFile(path.join(this.rootPath, fileName), contents, "utf-8");
+    await fs.writeFile(
+      path.join(this.rootPath, assertWorkspaceFileName(fileName)),
+      contents,
+      "utf-8",
+    );
   }
 }
 

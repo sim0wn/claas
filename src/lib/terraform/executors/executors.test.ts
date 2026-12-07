@@ -91,3 +91,14 @@ test("terraform environment never exposes application secrets", () => {
     TF_LOG: "info",
   });
 });
+
+test("workspace rejects file names that could escape the root", async () => {
+  await withLocalWorkspace(async (workspace, directory) => {
+    for (const name of ["../escape.sh", "a/b.sh", "-rf", "x\0y", ""]) {
+      await assert.rejects(workspace.writeFile(name, "x"), /inválido/, name);
+      await assert.rejects(workspace.removeFile(name), /inválido/, name);
+      await assert.rejects(workspace.readFile(name), /inválido/, name);
+    }
+    await assert.rejects(access(path.join(directory, "escape.sh")));
+  });
+});

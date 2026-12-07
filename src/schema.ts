@@ -266,7 +266,8 @@ export const lab = snakeCase.table(
   "Lab",
   ({ boolean, integer, serial, text, timestamp, uuid }) => ({
     blueprint: text(), // Terraform (.tf) HCL specification
-    bootstrap: text(), // Shell bootstrap script
+    /** @deprecated Substituído por `LabFile` (Vercel Blob); mantido até a migração dos dados. */
+    bootstrap: text(),
     cloudCredentialId: uuid().references(() => cloudCredential.id, {
       onDelete: "set null",
     }),
@@ -288,6 +289,31 @@ export const lab = snakeCase.table(
       .notNull(),
   }),
   (table) => [index("lab_lessonId_idx").on(table.lessonId)],
+);
+
+/** Arquivo de inicialização de um laboratório. O conteúdo fica no Vercel Blob (privado). */
+export const labFile = snakeCase.table(
+  "LabFile",
+  ({ integer, serial, text, timestamp }) => ({
+    blobPathname: text().notNull(),
+    createdAt: timestamp().defaultNow().notNull(),
+    id: serial().primaryKey(),
+    kind: text().notNull(), // 'bash' | 'powershell'
+    labId: integer()
+      .notNull()
+      .references(() => lab.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    sha256: text().notNull(),
+    size: integer().notNull(),
+    updatedAt: timestamp()
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  }),
+  (table) => [
+    index("labFile_labId_idx").on(table.labId),
+    uniqueIndex("labFile_labId_name_key").on(table.labId, table.name),
+  ],
 );
 
 // ==========================================

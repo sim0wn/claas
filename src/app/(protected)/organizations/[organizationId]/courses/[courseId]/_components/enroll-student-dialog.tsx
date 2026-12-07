@@ -36,6 +36,10 @@ export function EnrollStudentDialog({
   courseId: string;
 }) {
   const [open, setOpen] = useState(false);
+  const memberItems = availableMembers.map((member) => ({
+    label: `${member.user.fullName} (${member.user.email})`,
+    value: member.id,
+  }));
   const [state, formAction, pending] = useActionState(
     enrollStudentAction,
     null,
@@ -69,14 +73,14 @@ export function EnrollStudentDialog({
           <FieldGroup className="space-y-4 py-2">
             <Field data-invalid={Boolean(fieldError(state, "memberId"))}>
               <FieldLabel>Membro da Instituição</FieldLabel>
-              <Select name="memberId">
+              <Select items={memberItems} name="memberId">
                 <SelectTrigger>
                   <SelectValue placeholder="Escolha um aluno/membro" />
                 </SelectTrigger>
                 <SelectContent>
-                  {availableMembers.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.user.fullName} ({m.user.email})
+                  {memberItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
                     </SelectItem>
                   ))}
                 </SelectContent>

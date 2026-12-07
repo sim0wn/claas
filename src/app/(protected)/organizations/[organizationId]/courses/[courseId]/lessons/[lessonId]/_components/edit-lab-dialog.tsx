@@ -1,11 +1,14 @@
 "use client";
 
 import { PenIcon, Plus } from "lucide-react";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
+
+import type { LabFileInput } from "@/lib/lab/files";
 
 import { saveLabAction } from "@/actions";
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -14,6 +17,8 @@ import {
   DialogTitle,
   DialogTrigger,
   Field,
+  FieldContent,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -23,16 +28,18 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Skeleton,
   Textarea,
 } from "@/components/ui";
 import { fieldError, useActionFeedback } from "@/hooks/use-action-feedback";
+import { DIFFICULTY_ITEMS } from "@/lib/lab/options";
 
+import { LabFilesEditor } from "./lab-files-editor";
 import { TerraformBlueprintEditor } from "./terraform-blueprint-editor";
 
 export type LabFormValues = {
   [key: string]: unknown;
   blueprint?: null | string;
-  bootstrap?: null | string;
   cloudCredentialId?: null | string;
   description?: null | string;
   difficulty?: string;
@@ -43,53 +50,7 @@ export type LabFormValues = {
   ttlMinutes?: number;
 };
 
-export function EditLabDialog({
-  cloudCredentials,
-  lab,
-  labId,
-  lessonId,
-}: {
-  cloudCredentials: Array<{
-    id: string;
-    isActive: boolean;
-    name: string;
-    provider: string;
-    region: string;
-  }>;
-  lab?: LabFormValues | null;
-  labId?: number;
-  lessonId: number;
-}) {
-  const isEditing = Boolean(lab || labId);
-  const activeLabId = lab?.id || labId;
-
-  const [open, setOpen] = useState(false);
-  const [cloudCredentialId, setCloudCredentialId] = useState(
-    lab?.cloudCredentialId || "",
-  );
-  const [difficulty, setDifficulty] = useState(lab?.difficulty || "standard");
-  const [isShared, setIsShared] = useState(
-    lab?.isShared !== undefined ? String(lab.isShared) : "true",
-  );
-
-  const [state, formAction, pending] = useActionState(saveLabAction, null);
-  useActionFeedback(state, {
-    onSuccess: () => setOpen(false),
-    success: isEditing
-      ? "Laboratório atualizado com sucesso!"
-      : "Laboratório criado com sucesso!",
-  });
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      setCloudCredentialId(lab?.cloudCredentialId || "");
-      setDifficulty(lab?.difficulty || "standard");
-      setIsShared(lab?.isShared !== undefined ? String(lab.isShared) : "true");
-    }
-    setOpen(nextOpen);
-  };
-
-  const defaultTerraformTemplate = `terraform {
+const DEFAULT_TERRAFORM_TEMPLATE = `terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -115,12 +76,46 @@ output "endpoint_url" {
   value = "http://\${aws_instance.web.public_ip}:8080"
 }`;
 
-  const defaultBootstrapScript = `#!/bin/bash
-sudo apt update && sudo apt install -y nginx
-sudo systemctl start nginx`;
+type FilesState =
+  { files: LabFileInput[]; status: "ready" } | { status: "error" | "loading" };
+
+export function EditLabDialog({
+  cloudCredentials,
+  lab,
+  labId,
+  lessonId,
+}: {
+  cloudCredentials: Array<{
+    id: string;
+    isActive: boolean;
+    name: string;
+    provider: string;
+    region: string;
+  }>;
+  lab?: LabFormValues | null;
+  labId?: number;
+  lessonId: number;
+}) {
+  const isEditing = Boolean(lab || labId);
+  const activeLabId = lab?.id || labId;
+
+  const [open, setOpen] = useState(false);
+  const [state, formAction, pending] = useActionState(saveLabAction, null);
+  useActionFeedback(state, {
+    onSuccess: () => setOpen(false),
+    success: isEditing
+      ? "Laboratório atualizado com sucesso!"
+      : "Laboratório criado com sucesso!",
+  });
+
+  const files = useLabFiles(activeLabId, open);
+  const credentialItems = cloudCredentials.map((credential) => ({
+    label: `${credential.name} (${credential.provider} · ${credential.region})`,
+    value: credential.id,
+  }));
 
   return (
-    <Dialog onOpenChange={handleOpenChange} open={open}>
+    <Dialog onOpenChange={setOpen} open={open}>
       <DialogTrigger
         render={
           isEditing ? (
@@ -164,14 +159,6 @@ sudo systemctl start nginx`;
           ) : (
             <input name="lessonId" type="hidden" value={lessonId} />
           )}
-          <input
-            name="cloudCredentialId"
-            type="hidden"
-            value={cloudCredentialId}
-          />
-          <input name="difficulty" type="hidden" value={difficulty} />
-          <input name="isShared" type="hidden" value={isShared} />
-
           <FieldGroup className="space-y-4 py-2">
             <Field data-invalid={Boolean(fieldError(state, "title"))}>
               <FieldLabel htmlFor="lab-title">Título do Laboratório</FieldLabel>
@@ -185,23 +172,23 @@ sudo systemctl start nginx`;
               <FieldError errors={fieldError(state, "title")} />
             </Field>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <Field
                 data-invalid={Boolean(fieldError(state, "cloudCredentialId"))}
               >
                 <FieldLabel>Credencial de Nuvem</FieldLabel>
                 <Select
-                  onValueChange={(val) => setCloudCredentialId(val ?? "")}
-                  value={cloudCredentialId}
+                  defaultValue={lab?.cloudCredentialId || undefined}
+                  items={credentialItems}
+                  name="cloudCredentialId"
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Selecione uma credencial" />
                   </SelectTrigger>
                   <SelectContent>
-                    {cloudCredentials.map((credential) => (
-                      <SelectItem key={credential.id} value={credential.id}>
-                        {credential.name} ({credential.provider} ·{" "}
-                        {credential.region})
+                    {credentialItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -210,38 +197,43 @@ sudo systemctl start nginx`;
               </Field>
 
               <Field>
-                <FieldLabel>Modo de Implantação</FieldLabel>
-                <Select
-                  onValueChange={(val) => setIsShared(val ?? "true")}
-                  value={isShared}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="true">Compartilhado (Turma)</SelectItem>
-                    <SelectItem value="false">Sandbox Individual</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-
-              <Field>
                 <FieldLabel>Dificuldade</FieldLabel>
                 <Select
-                  onValueChange={(val) => setDifficulty(val ?? "standard")}
-                  value={difficulty}
+                  defaultValue={lab?.difficulty || "standard"}
+                  items={DIFFICULTY_ITEMS}
+                  name="difficulty"
                 >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="guided">Guiado</SelectItem>
-                    <SelectItem value="standard">Padrão</SelectItem>
-                    <SelectItem value="challenge">Desafio</SelectItem>
+                    {DIFFICULTY_ITEMS.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </Field>
             </div>
+
+            <Field orientation="horizontal">
+              <Checkbox
+                defaultChecked={lab?.isShared ?? true}
+                id="lab-shared"
+                name="isShared"
+                value="true"
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="lab-shared">
+                  Laboratório compartilhado
+                </FieldLabel>
+                <FieldDescription>
+                  Um único ambiente para toda a turma. Desmarcado, cada aluno
+                  recebe o próprio sandbox.
+                </FieldDescription>
+              </FieldContent>
+            </Field>
 
             <div className="grid grid-cols-2 gap-3">
               <Field data-invalid={Boolean(fieldError(state, "ttlMinutes"))}>
@@ -275,9 +267,7 @@ sudo systemctl start nginx`;
             </div>
 
             <Field data-invalid={Boolean(fieldError(state, "description"))}>
-              <FieldLabel htmlFor="lab-desc">
-                Descrição & Objetivos de Aprendizado
-              </FieldLabel>
+              <FieldLabel htmlFor="lab-desc">Descrição</FieldLabel>
               <Textarea
                 defaultValue={lab?.description ?? ""}
                 id="lab-desc"
@@ -287,26 +277,29 @@ sudo systemctl start nginx`;
               />
             </Field>
 
-            <Field>
-              <FieldLabel htmlFor="lab-blueprint">
-                Modelo Terraform (.tf)
-              </FieldLabel>
+            <Field data-invalid={Boolean(fieldError(state, "blueprint"))}>
+              <FieldLabel>Modelo Terraform (.tf)</FieldLabel>
               <TerraformBlueprintEditor
-                defaultValue={lab?.blueprint ?? defaultTerraformTemplate}
+                defaultValue={lab?.blueprint ?? DEFAULT_TERRAFORM_TEMPLATE}
               />
+              <FieldError errors={fieldError(state, "blueprint")} />
             </Field>
 
-            <Field>
-              <FieldLabel htmlFor="lab-bootstrap">
-                Script Shell de Inicialização (Opcional)
-              </FieldLabel>
-              <Textarea
-                className="font-mono text-xs"
-                defaultValue={lab?.bootstrap ?? defaultBootstrapScript}
-                id="lab-bootstrap"
-                name="bootstrap"
-                rows={3}
-              />
+            <Field data-invalid={Boolean(fieldError(state, "files"))}>
+              <FieldLabel>Arquivos de inicialização (opcional)</FieldLabel>
+              {files.status === "loading" && (
+                <Skeleton className="h-32 w-full" />
+              )}
+              {files.status === "error" && (
+                <p className="text-sm text-destructive">
+                  Não foi possível carregar os arquivos. Feche e abra o diálogo
+                  para tentar novamente.
+                </p>
+              )}
+              {files.status === "ready" && (
+                <LabFilesEditor defaultFiles={files.files} />
+              )}
+              <FieldError errors={fieldError(state, "files")} />
             </Field>
           </FieldGroup>
 
@@ -333,4 +326,35 @@ sudo systemctl start nginx`;
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Carrega os arquivos de inicialização de um laboratório existente (somente staff). */
+function useLabFiles(labId: number | undefined, enabled: boolean): FilesState {
+  const [loaded, setLoaded] = useState<{
+    failed?: boolean;
+    files?: LabFileInput[];
+    labId?: number;
+  }>({});
+
+  useEffect(() => {
+    if (!enabled || !labId) return;
+    const controller = new AbortController();
+    fetch(`/api/labs/${labId}/files`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        const body = (await response.json()) as { files: LabFileInput[] };
+        setLoaded({ files: body.files, labId });
+      })
+      .catch((error: unknown) => {
+        if ((error as Error).name !== "AbortError") {
+          setLoaded({ failed: true, labId });
+        }
+      });
+    return () => controller.abort();
+  }, [enabled, labId]);
+
+  if (!labId) return { files: [], status: "ready" };
+  if (loaded.labId !== labId) return { status: "loading" };
+  if (loaded.failed || !loaded.files) return { status: "error" };
+  return { files: loaded.files, status: "ready" };
 }

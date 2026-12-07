@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { LAB_FILE_KINDS, validateLabFiles } from "@/lib/lab/files";
+
 import { idList, optionalText, positiveInt } from "./common";
 
 const labId = positiveInt("Laboratório inválido.");
@@ -9,10 +11,42 @@ const optionalId = (message: string) =>
     .union([z.literal("").transform(() => undefined), positiveInt(message)])
     .optional();
 
+/** Arquivos de inicialização enviados pelo formulário como JSON em um único campo. */
+const labFilesField = z
+  .string()
+  .default("[]")
+  .transform((raw, context) => {
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      context.addIssue({
+        code: "custom",
+        message: "Arquivos de inicialização inválidos.",
+      });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z.array(
+      z.object({
+        content: z.string(),
+        kind: z.enum(LAB_FILE_KINDS, "Tipo de arquivo inválido."),
+        name: z.string().trim(),
+      }),
+    ),
+  )
+  .superRefine((files, context) => {
+    const { byIndex, list } = validateLabFiles(files);
+    for (const message of list) context.addIssue({ code: "custom", message });
+    for (const [index, message] of byIndex) {
+      const label = files[index].name || `Arquivo ${index + 1}`;
+      context.addIssue({ code: "custom", message: `${label}: ${message}` });
+    }
+  });
+
 export const saveLabValidation = z
   .object({
     blueprint: z.string().optional(),
-    bootstrap: z.string().optional(),
     cloudCredentialId: z.uuid("Selecione uma credencial de nuvem."),
     description: optionalText,
     difficulty: z.enum(["guided", "standard", "challenge"]).default("standard"),
@@ -20,9 +54,11 @@ export const saveLabValidation = z
       .number<string>()
       .min(0, "O custo por hora deve ser positivo.")
       .default(25),
+    files: labFilesField,
+    /** Checkbox: desmarcado não envia o campo. */
     isShared: z
-      .enum(["true", "false"])
-      .default("true")
+      .string()
+      .optional()
       .transform((value) => value === "true"),
     labId: optionalId("Laboratório inválido."),
     lessonId: optionalId("Lição inválida."),

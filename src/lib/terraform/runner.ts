@@ -5,6 +5,7 @@ import type { CostEstimate } from "@/lib/cost/types";
 import { estimateAwsCosts } from "@/lib/cost/aws-adapter";
 import { parseTerraformPlanResources } from "@/lib/cost/terraform-plan";
 import { database } from "@/lib/database";
+import { loadLabFiles } from "@/lib/lab/sync-files";
 import { createLogger } from "@/lib/logger";
 import {
   cloudCredential as cloudCredentialTable,
@@ -375,17 +376,16 @@ export class TerraformRunner {
     record: DeploymentRecord,
     phase: string,
   ): Promise<void> {
-    const { blueprint, bootstrap } = {
-      blueprint: record.lab.blueprint ?? "",
-      bootstrap: record.lab.bootstrap,
-    };
+    const blueprint = record.lab.blueprint ?? "";
+    const files = await loadLabFiles(record.lab.id);
     const workspace = await this.executor.createWorkspace();
     this.workspace = workspace;
     this.originalBlueprint = blueprint;
 
     await workspace.writeFile("main.tf", blueprint);
-    if (bootstrap) await workspace.writeFile("bootstrap.sh", bootstrap);
-    else await workspace.removeFile("bootstrap.sh");
+    for (const file of files) {
+      await workspace.writeFile(file.name, file.content);
+    }
     if (record.deployment.tfState) {
       await workspace.writeFile("terraform.tfstate", record.deployment.tfState);
     } else {

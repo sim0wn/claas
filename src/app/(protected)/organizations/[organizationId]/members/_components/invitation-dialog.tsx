@@ -26,6 +26,11 @@ import {
 } from "@/components/ui";
 import { fieldError, useActionFeedback } from "@/hooks/use-action-feedback";
 
+const ROLE_ITEMS = [
+  { label: "Aluno (Acesso aos Laboratórios)", value: "member" },
+  { label: "Professor (Gerenciar Cursos e Avaliar)", value: "admin" },
+];
+
 export function InvitationDialog({
   organizationId,
 }: {
@@ -76,17 +81,16 @@ export function InvitationDialog({
 
             <Field>
               <FieldLabel>Função</FieldLabel>
-              <Select defaultValue="member" name="role">
+              <Select defaultValue="member" items={ROLE_ITEMS} name="role">
                 <SelectTrigger>
                   <SelectValue placeholder="Selecione um papel" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="member">
-                    Aluno (Acesso aos Laboratórios)
-                  </SelectItem>
-                  <SelectItem value="admin">
-                    Professor (Gerenciar Cursos e Avaliar)
-                  </SelectItem>
+                  {ROLE_ITEMS.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </Field>

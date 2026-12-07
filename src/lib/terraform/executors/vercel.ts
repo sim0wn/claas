@@ -6,6 +6,7 @@ import { getEnv } from "@/config";
 
 import { terraformEnvironment } from "./environment";
 import {
+  assertWorkspaceFileName,
   TerraformCommandError,
   type TerraformCommandResult,
   type TerraformExecutor,
@@ -65,7 +66,7 @@ class VercelTerraformWorkspace implements TerraformWorkspace {
   }
 
   private filePath(fileName: string): string {
-    return path.posix.join(this.rootPath, fileName);
+    return path.posix.join(this.rootPath, assertWorkspaceFileName(fileName));
   }
 
   private async runFileCommand(cmd: string, args: string[]): Promise<void> {

@@ -7,15 +7,19 @@ import { fail, ok } from "@/lib/action-result";
 import { requireLabAccess, requireLessonAccess } from "@/lib/authorization";
 import { database } from "@/lib/database";
 import { defineAction } from "@/lib/define-action";
+import { syncLabFiles } from "@/lib/lab/sync-files";
+import { createLogger } from "@/lib/logger";
 import { lessonPath } from "@/lib/paths";
 import { cloudCredential, lab } from "@/schema";
 import { saveLabValidation } from "@/validations";
+
+const log = createLogger("save-lab");
 
 /** Cria (informando `lessonId`) ou atualiza (informando `labId`) um laboratório. */
 export const saveLabAction = defineAction(
   "saveLab",
   saveLabValidation,
-  async ({ labId, lessonId, ...values }) => {
+  async ({ files, labId, lessonId, ...values }) => {
     const scope = labId
       ? await requireLabAccess(labId, { staff: true })
       : await requireLessonAccess(lessonId!, { staff: true });
@@ -62,6 +66,16 @@ export const saveLabAction = defineAction(
     if (!saved) return fail("Laboratório não encontrado.");
 
     revalidatePath(lessonPath(scope), "layout");
+
+    try {
+      await syncLabFiles(saved.id, files);
+    } catch (error) {
+      log.error({ err: error, labId: saved.id }, "failed to sync lab files");
+      return fail(
+        "O laboratório foi salvo, mas não foi possível salvar os arquivos de inicialização. Tente novamente.",
+      );
+    }
+
     return ok({ labId: saved.id });
   },
 );
