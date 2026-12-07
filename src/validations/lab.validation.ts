@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import { optionalText, positiveInt } from "./common";
+import { idList, optionalText, positiveInt } from "./common";
 
 const labId = positiveInt("Laboratório inválido.");
 const itemId = positiveInt("Item inválido.");
@@ -42,6 +42,11 @@ export const saveLabValidation = z
       path: ["lessonId"],
     },
   );
+
+export const reorderLabsValidation = z.object({
+  labIds: idList("Ordem inválida."),
+  lessonId: positiveInt("Lição inválida."),
+});
 
 export const deleteLabValidation = z.object({ labId });
 

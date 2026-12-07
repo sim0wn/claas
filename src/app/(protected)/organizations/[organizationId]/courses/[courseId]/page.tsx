@@ -26,6 +26,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  SortableHandle,
   Table,
   TableBody,
   TableCell,
@@ -53,7 +54,10 @@ import {
 import { CreateLessonDialog } from "./_components/create-lesson-dialog";
 import { DeleteLessonButton } from "./_components/delete-lesson-button";
 import { EnrollStudentDialog } from "./_components/enroll-student-dialog";
+import { SortableLabList } from "./_components/sortable-lab-list";
+import { SortableLessonList } from "./_components/sortable-lesson-list";
 import { UnenrollStudentButton } from "./_components/unenroll-student-button";
+import { EditLabDialog } from "./lessons/[lessonId]/_components/edit-lab-dialog";
 
 export default async function CoursePage({
   params,
@@ -77,7 +81,24 @@ export default async function CoursePage({
     .select()
     .from(lessonTable)
     .where(eq(lessonTable.courseId, courseId))
-    .orderBy(asc(lessonTable.orderIndex));
+    .orderBy(asc(lessonTable.orderIndex), asc(lessonTable.id));
+  const cloudCredentials = isStaff
+    ? await database
+        .select({
+          id: cloudCredentialTable.id,
+          isActive: cloudCredentialTable.isActive,
+          name: cloudCredentialTable.name,
+          provider: cloudCredentialTable.provider,
+          region: cloudCredentialTable.region,
+        })
+        .from(cloudCredentialTable)
+        .where(
+          and(
+            eq(cloudCredentialTable.organizationId, organizationId),
+            eq(cloudCredentialTable.isActive, true),
+          ),
+        )
+    : [];
   const enrollments = await database
     .select()
     .from(enrollmentTable)
@@ -140,6 +161,11 @@ export default async function CoursePage({
         </TabsList>
 
         <TabsContent className="flex flex-col gap-4" value="curriculum">
+          {isStaff && lessons.length > 0 && (
+            <div className="flex justify-end">
+              <CreateLessonDialog courseId={course.id} />
+            </div>
+          )}
           {lessons.length === 0 ? (
             <Empty>
               <EmptyHeader>
@@ -154,66 +180,80 @@ export default async function CoursePage({
               </EmptyHeader>
               {isStaff && (
                 <EmptyContent>
-                  <CreateLessonDialog courseId={course.id} currentCount={0} />
+                  <CreateLessonDialog courseId={course.id} />
                 </EmptyContent>
               )}
             </Empty>
           ) : (
-            lessons.map((lesson, idx) => (
-              <Card key={lesson.id}>
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Módulo {idx + 1}
-                      </span>
-                      <CardTitle className="text-xl mt-1">
-                        {lesson.title}
-                      </CardTitle>
-                      {lesson.description && (
-                        <CardDescription className="mt-1">
-                          {lesson.description}
-                        </CardDescription>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Link
-                        className={buttonVariants({
-                          size: "sm",
-                          variant: "outline",
-                        })}
-                        href={`/organizations/${organizationId}/courses/${course.id}/lessons/${lesson.id}`}
-                      >
-                        Veja detalhes sobre o módulo
-                      </Link>
-                      {isStaff && (
-                        <>
-                          <CreateLessonDialog
-                            courseId={course.id}
-                            lesson={lesson}
-                          />
-                          <DeleteLessonButton
-                            lessonId={lesson.id}
-                            lessonTitle={lesson.title}
-                          />
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <LabList
-                    lessonId={lesson.id}
-                    organizationId={organizationId}
-                  />
-                </CardContent>
-                {isStaff && (
-                  <CardFooter className="self-end">
-                    <CreateLessonDialog courseId={course.id} />
-                  </CardFooter>
-                )}
-              </Card>
-            ))
+            <SortableLessonList
+              canReorder={isStaff}
+              courseId={course.id}
+              items={lessons.map((lesson, idx) => ({
+                content: (
+                  <Card>
+                    <CardHeader>
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex items-start gap-2">
+                          <SortableHandle aria-label="Reordenar módulo" />
+                          <div>
+                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Módulo {idx + 1}
+                            </span>
+                            <CardTitle className="text-xl mt-1">
+                              {lesson.title}
+                            </CardTitle>
+                            {lesson.description && (
+                              <CardDescription className="mt-1">
+                                {lesson.description}
+                              </CardDescription>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Link
+                            className={buttonVariants({
+                              size: "sm",
+                              variant: "outline",
+                            })}
+                            href={`/organizations/${organizationId}/courses/${course.id}/lessons/${lesson.id}`}
+                          >
+                            Veja detalhes sobre o módulo
+                          </Link>
+                          {isStaff && (
+                            <>
+                              <CreateLessonDialog
+                                courseId={course.id}
+                                lesson={lesson}
+                              />
+                              <DeleteLessonButton
+                                lessonId={lesson.id}
+                                lessonTitle={lesson.title}
+                              />
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      <LabList
+                        isStaff={isStaff}
+                        lessonId={lesson.id}
+                        organizationId={organizationId}
+                      />
+                    </CardContent>
+                    {isStaff && (
+                      <CardFooter className="self-end">
+                        <EditLabDialog
+                          cloudCredentials={cloudCredentials}
+                          lessonId={lesson.id}
+                        />
+                      </CardFooter>
+                    )}
+                  </Card>
+                ),
+                id: lesson.id,
+              }))}
+            />
           )}
         </TabsContent>
 
@@ -310,9 +350,11 @@ export default async function CoursePage({
 }
 
 async function LabList({
+  isStaff,
   lessonId,
   organizationId,
 }: {
+  isStaff: boolean;
   lessonId: number;
   organizationId: string;
 }) {
@@ -325,7 +367,8 @@ async function LabList({
       cloudCredentialTable,
       eq(cloudCredentialTable.id, labTable.cloudCredentialId),
     )
-    .where(eq(lessonTable.id, lessonId));
+    .where(eq(lessonTable.id, lessonId))
+    .orderBy(asc(labTable.orderIndex), asc(labTable.id));
 
   const getDifficultyBadge = (d: string) => {
     switch (d) {
@@ -339,49 +382,60 @@ async function LabList({
   };
 
   return labs.length > 0 ? (
-    labs.map(({ CloudCredential, Course, Lab, Lesson }) => (
-      <div
-        className="flex flex-col justify-between rounded-lg border bg-card p-4 transition-all hover:border-primary/50"
-        key={Lab.id}
-      >
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Badge className="uppercase text-[10px]" variant="secondary">
-                <Cloud className="mr-1 size-3" />
-                {CloudCredential?.name || "Credencial não configurada"}
-              </Badge>
-              <Badge
-                className="text-[10px]"
-                variant={Lab.isShared ? "default" : "outline"}
-              >
-                {Lab.isShared ? "Shared Class Lab" : "Individual Sandbox"}
-              </Badge>
+    <SortableLabList
+      canReorder={isStaff}
+      items={labs.map(({ CloudCredential, Course, Lab, Lesson }) => ({
+        content: (
+          <div className="flex flex-col justify-between rounded-lg border bg-card p-4 transition-all hover:border-primary/50">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <SortableHandle
+                    aria-label="Reordenar laboratório"
+                    className="-ml-2 size-6"
+                  />
+                  <Badge className="uppercase text-[10px]" variant="secondary">
+                    <Cloud className="mr-1 size-3" />
+                    {CloudCredential?.name || "Credencial não configurada"}
+                  </Badge>
+                  <Badge
+                    className="text-[10px]"
+                    variant={Lab.isShared ? "default" : "outline"}
+                  >
+                    {Lab.isShared ? "Shared Class Lab" : "Individual Sandbox"}
+                  </Badge>
+                </div>
+                {getDifficultyBadge(Lab.difficulty)}
+              </div>
+              <h4 className="font-semibold text-sm leading-snug">
+                {Lab.title}
+              </h4>
+              {Lab.description && (
+                <p className="text-xs text-muted-foreground line-clamp-2">
+                  {Lab.description}
+                </p>
+              )}
             </div>
-            {getDifficultyBadge(Lab.difficulty)}
-          </div>
-          <h4 className="font-semibold text-sm leading-snug">{Lab.title}</h4>
-          {Lab.description && (
-            <p className="text-xs text-muted-foreground line-clamp-2">
-              {Lab.description}
-            </p>
-          )}
-        </div>
 
-        <div className="mt-4 flex items-center justify-between border-t pt-3">
-          <span className="text-[11px] text-muted-foreground">
-            TTL: {Lab.ttlMinutes}m • ~$
-            {(Lab.estimatedHourlyCost / 100).toFixed(2)}/hr
-          </span>
-          <Link
-            className={buttonVariants({ size: "xs" })}
-            href={`/organizations/${organizationId}/courses/${Course.id}/lessons/${Lesson.id}/labs/${Lab.id}`}
-          >
-            Abrir laboratório <Play className="ml-1 size-3" />
-          </Link>
-        </div>
-      </div>
-    ))
+            <div className="mt-4 flex items-center justify-between border-t pt-3">
+              <span className="text-[11px] text-muted-foreground">
+                TTL: {Lab.ttlMinutes}m • ~$
+                {(Lab.estimatedHourlyCost / 100).toFixed(2)}/hr
+              </span>
+              <Link
+                className={buttonVariants({ size: "xs" })}
+                href={`/organizations/${organizationId}/courses/${Course.id}/lessons/${Lesson.id}/labs/${Lab.id}`}
+              >
+                Abrir laboratório <Play className="ml-1 size-3" />
+              </Link>
+            </div>
+          </div>
+        ),
+        id: Lab.id,
+      }))}
+      lessonId={lessonId}
+      orientation="vertical"
+    />
   ) : (
     <Empty>
       <EmptyHeader>

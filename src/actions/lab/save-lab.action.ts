@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { fail, ok } from "@/lib/action-result";
@@ -38,6 +38,13 @@ export const saveLabAction = defineAction(
       });
     }
 
+    const [{ last }] = labId
+      ? [{ last: null }]
+      : await database
+          .select({ last: max(lab.orderIndex) })
+          .from(lab)
+          .where(eq(lab.lessonId, scope.lessonId));
+
     const [saved] = labId
       ? await database
           .update(lab)
@@ -46,7 +53,11 @@ export const saveLabAction = defineAction(
           .returning()
       : await database
           .insert(lab)
-          .values({ ...values, lessonId: scope.lessonId })
+          .values({
+            ...values,
+            lessonId: scope.lessonId,
+            orderIndex: (last ?? 0) + 1,
+          })
           .returning();
     if (!saved) return fail("Laboratório não encontrado.");
 

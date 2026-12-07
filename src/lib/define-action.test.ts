@@ -11,8 +11,8 @@ mock.module("next/navigation", () => ({
   },
 }));
 
-const { definePublicAction, GENERIC_ERROR } = await import("./define-action");
-const { ok } = await import("./action-result");
+const { definePublicAction } = await import("./define-action");
+const { GENERIC_ERROR, ok } = await import("./action-result");
 
 const schema = z.object({ name: z.string().min(2, "Nome muito curto.") });
 

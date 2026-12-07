@@ -24,15 +24,12 @@ import { fieldError, useActionFeedback } from "@/hooks/use-action-feedback";
 
 export function CreateLessonDialog({
   courseId,
-  currentCount = 0,
   lesson,
 }: {
   courseId: string;
-  currentCount?: number;
   lesson?: {
     description: null | string;
     id: number;
-    orderIndex: number;
     title: string;
   };
 }) {
@@ -105,20 +102,6 @@ export function CreateLessonDialog({
                 required
               />
               <FieldError errors={fieldError(state, "title")} />
-            </Field>
-
-            <Field data-invalid={Boolean(fieldError(state, "orderIndex"))}>
-              <FieldLabel htmlFor={`${formId}-order`}>
-                Ordem / Sequência
-              </FieldLabel>
-              <Input
-                defaultValue={lesson?.orderIndex ?? currentCount + 1}
-                id={`${formId}-order`}
-                min={0}
-                name="orderIndex"
-                type="number"
-              />
-              <FieldError errors={fieldError(state, "orderIndex")} />
             </Field>
 
             <Field data-invalid={Boolean(fieldError(state, "description"))}>

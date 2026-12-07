@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import {
   courseIdField,
+  idList,
   optionalText,
   organizationIdField,
   positiveInt,
@@ -26,11 +27,6 @@ export const deleteCourseValidation = z.object({ courseId: courseIdField });
 export const createLessonValidation = z.object({
   courseId: courseIdField,
   description: optionalText,
-  orderIndex: z.coerce
-    .number<string>()
-    .int("A ordem deve ser um número inteiro.")
-    .min(0, "A ordem não pode ser negativa.")
-    .default(0),
   title: z
     .string()
     .trim()
@@ -40,6 +36,11 @@ export const createLessonValidation = z.object({
 export const updateLessonValidation = createLessonValidation
   .omit({ courseId: true })
   .extend({ lessonId: positiveInt("Módulo inválido.") });
+
+export const reorderLessonsValidation = z.object({
+  courseId: courseIdField,
+  lessonIds: idList("Ordem inválida."),
+});
 
 export const deleteLessonValidation = z.object({
   lessonId: positiveInt("Módulo inválido."),

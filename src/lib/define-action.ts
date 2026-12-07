@@ -2,13 +2,11 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import * as z from "zod";
 
-import { type ActionResult, fail } from "./action-result";
+import { type ActionResult, fail, GENERIC_ERROR } from "./action-result";
 import { requireSession, type SessionContext } from "./authorization";
 import { createLogger } from "./logger";
 
 const log = createLogger("action");
-
-export const GENERIC_ERROR = "Não foi possível concluir a operação.";
 
 type Handler<S extends z.ZodType, R extends ActionResult<unknown>> = (
   input: z.output<S>,

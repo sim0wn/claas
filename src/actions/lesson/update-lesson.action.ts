@@ -13,14 +13,14 @@ import { updateLessonValidation } from "@/validations";
 export const updateLessonAction = defineAction(
   "updateLesson",
   updateLessonValidation,
-  async ({ description, lessonId, orderIndex, title }) => {
+  async ({ description, lessonId, title }) => {
     const { courseId, organizationId } = await requireLessonAccess(lessonId, {
       staff: true,
     });
 
     await database
       .update(lesson)
-      .set({ description: description ?? null, orderIndex, title })
+      .set({ description: description ?? null, title })
       .where(eq(lesson.id, lessonId));
 
     revalidatePath(

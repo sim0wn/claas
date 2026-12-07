@@ -156,6 +156,7 @@ export {
 } from "./sidebar";
 export { Skeleton } from "./skeleton";
 export { Toaster } from "./sonner";
+export { Sortable, SortableHandle, SortableItem } from "./sortable";
 export {
   Table,
   TableBody,

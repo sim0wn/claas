@@ -321,6 +321,7 @@ output "endpoint_url" {
         estimatedHourlyCost: 35,
         isShared: true,
         lessonId: lessonRecord.id,
+        orderIndex: 1,
         title: "High-Availability Microservices Cluster",
         ttlMinutes: 180,
       })
@@ -510,6 +511,7 @@ resource "aws_instance" "student_proxy" {
         estimatedHourlyCost: 20,
         isShared: false,
         lessonId: lessonRecord.id,
+        orderIndex: 1,
         title: "Reverse Proxy & Load Balancer Configuration",
         ttlMinutes: 120,
       })

@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   createLessonValidation,
   deleteLessonValidation,
+  reorderLessonsValidation,
   updateLessonValidation,
 } from "./course.validation";
 
@@ -13,12 +14,10 @@ describe("module action validations", () => {
   it("requires a valid course reference when creating a module", () => {
     const valid = createLessonValidation.safeParse({
       courseId,
-      orderIndex: "2",
       title: "Networking",
     });
     const invalid = createLessonValidation.safeParse({
       courseId: "not-a-uuid",
-      orderIndex: "2",
       title: "Networking",
     });
 
@@ -26,20 +25,36 @@ describe("module action validations", () => {
     assert.equal(invalid.success, false);
   });
 
-  it("requires an integer order when updating a module", () => {
-    const valid = updateLessonValidation.safeParse({
-      lessonId: "7",
-      orderIndex: "2",
-      title: "Networking",
-    });
-    const invalid = updateLessonValidation.safeParse({
-      lessonId: "7",
-      orderIndex: "2.5",
-      title: "Networking",
-    });
+  it("requires a module identifier and title when updating a module", () => {
+    assert.equal(
+      updateLessonValidation.safeParse({ lessonId: "7", title: "Networking" })
+        .success,
+      true,
+    );
+    assert.equal(
+      updateLessonValidation.safeParse({ lessonId: "x", title: "Networking" })
+        .success,
+      false,
+    );
+  });
 
-    assert.equal(valid.success, true);
-    assert.equal(invalid.success, false);
+  it("accepts a single id or a list of ids when reordering", () => {
+    const one = reorderLessonsValidation.parse({ courseId, lessonIds: "3" });
+    const many = reorderLessonsValidation.parse({
+      courseId,
+      lessonIds: ["3", "1", "2"],
+    });
+    assert.deepEqual(one.lessonIds, [3]);
+    assert.deepEqual(many.lessonIds, [3, 1, 2]);
+    assert.equal(
+      reorderLessonsValidation.safeParse({ courseId }).success,
+      false,
+    );
+    assert.equal(
+      reorderLessonsValidation.safeParse({ courseId, lessonIds: ["1", "x"] })
+        .success,
+      false,
+    );
   });
 
   it("only needs the module identifier when deleting", () => {
@@ -60,6 +75,5 @@ describe("module action validations", () => {
       title: "Networking",
     });
     assert.equal(parsed.description, undefined);
-    assert.equal(parsed.orderIndex, 0);
   });
 });

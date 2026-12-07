@@ -1,5 +1,5 @@
 "use server";
-
+import { eq, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { ok } from "@/lib/action-result";
@@ -12,14 +12,19 @@ import { createLessonValidation } from "@/validations";
 export const createLessonAction = defineAction(
   "createLesson",
   createLessonValidation,
-  async ({ courseId, description, orderIndex, title }) => {
+  async ({ courseId, description, title }) => {
     const { organizationId } = await requireCourseAccess(courseId, {
       staff: true,
     });
 
+    const [{ last }] = await database
+      .select({ last: max(lesson.orderIndex) })
+      .from(lesson)
+      .where(eq(lesson.courseId, courseId));
+
     const [created] = await database
       .insert(lesson)
-      .values({ courseId, description, orderIndex, title })
+      .values({ courseId, description, orderIndex: (last ?? 0) + 1, title })
       .returning();
 
     revalidatePath(`/organizations/${organizationId}/courses/${courseId}`);

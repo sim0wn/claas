@@ -279,6 +279,7 @@ export const lab = snakeCase.table(
     lessonId: integer()
       .notNull()
       .references(() => lesson.id, { onDelete: "cascade" }),
+    orderIndex: integer().default(0).notNull(),
     title: text().notNull(),
     ttlMinutes: integer().default(120).notNull(),
     updatedAt: timestamp()
