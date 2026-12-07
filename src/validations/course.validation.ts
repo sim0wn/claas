@@ -1,35 +1,55 @@
 import * as z from "zod";
 
+import {
+  courseIdField,
+  optionalText,
+  organizationIdField,
+  positiveInt,
+} from "./common";
+
 export const createCourseValidation = z.object({
-  code: z.string().optional(),
-  description: z.string().optional(),
+  code: optionalText,
+  description: optionalText,
+  organizationId: organizationIdField,
   title: z
     .string()
+    .trim()
     .min(2, "O título do curso deve ter pelo menos 2 caracteres."),
 });
 
+export const updateCourseValidation = createCourseValidation
+  .omit({ organizationId: true })
+  .extend({ courseId: courseIdField });
+
+export const deleteCourseValidation = z.object({ courseId: courseIdField });
+
+export const createLessonValidation = z.object({
+  courseId: courseIdField,
+  description: optionalText,
+  orderIndex: z.coerce
+    .number<string>()
+    .int("A ordem deve ser um número inteiro.")
+    .min(0, "A ordem não pode ser negativa.")
+    .default(0),
+  title: z
+    .string()
+    .trim()
+    .min(2, "O título do módulo deve ter pelo menos 2 caracteres."),
+});
+
+export const updateLessonValidation = createLessonValidation
+  .omit({ courseId: true })
+  .extend({ lessonId: positiveInt("Módulo inválido.") });
+
+export const deleteLessonValidation = z.object({
+  lessonId: positiveInt("Módulo inválido."),
+});
+
 export const enrollStudentValidation = z.object({
-  courseId: z.uuid("Selecione um curso válido."),
+  courseId: courseIdField,
   memberId: z.uuid("Selecione um membro válido."),
 });
 
-export const createLessonValidation = z.object({
-  description: z.string().optional(),
-  orderIndex: z.coerce.number().int().min(0).default(0),
-  title: z
-    .string()
-    .min(2, "O título da lição deve ter pelo menos 2 caracteres."),
-});
-
-export const createLessonActionValidation = createLessonValidation.extend({
-  courseId: z.uuid("ID do curso inválido."),
-});
-
-export const updateLessonValidation = createLessonActionValidation.extend({
-  lessonId: z.coerce.number().int().positive("ID do módulo inválido."),
-});
-
-export const deleteLessonValidation = z.object({
-  courseId: z.uuid("ID do curso inválido."),
-  lessonId: z.number().int().positive("ID do módulo inválido."),
+export const unenrollStudentValidation = z.object({
+  enrollmentId: positiveInt("Matrícula inválida."),
 });

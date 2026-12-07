@@ -19,7 +19,9 @@ export async function terraformJsonWithCredentials(
     ? JSON.parse(blueprint)
     : await parse("main.tf", blueprint);
   if (!isTerraformJson(parsed)) {
-    throw new Error("O blueprint Terraform não produziu uma configuração JSON válida.");
+    throw new Error(
+      "O blueprint Terraform não produziu uma configuração JSON válida.",
+    );
   }
   if (!isJsonBlueprint) normalizeVariableTypes(parsed);
 
@@ -117,9 +119,7 @@ function providerAttributes(
     case "gcp":
       return {
         ...(credential.region ? { region: credential.region } : {}),
-        ...(credential.secretKey
-          ? { credentials: credential.secretKey }
-          : {}),
+        ...(credential.secretKey ? { credentials: credential.secretKey } : {}),
       };
     default:
       return {};

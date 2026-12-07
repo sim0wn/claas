@@ -53,15 +53,17 @@ export default async function Home() {
         <section className="relative overflow-hidden py-24 md:py-32">
           <div className="container mx-auto px-6 text-center">
             <Badge className="mb-4" variant="secondary">
-              <Zap className="mr-1 size-3 text-amber-500" /> Infraestrutura Educacional Multinuvem
+              <Zap className="mr-1 size-3 text-amber-500" /> Infraestrutura
+              Educacional Multinuvem
             </Badge>
             <h1 className="mx-auto max-w-4xl text-4xl font-extrabold tracking-tight sm:text-5xl md:text-6xl">
               Cloud Learning as a Service
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
-              Capacite professores e alunos com ambientes de laboratório práticos e
-              isolados na AWS, Azure e GCP. Desenvolvido com IaC em Terraform,
-              verificação automatizada e controle de custos em tempo real.
+              Capacite professores e alunos com ambientes de laboratório
+              práticos e isolados na AWS, Azure e GCP. Desenvolvido com IaC em
+              Terraform, verificação automatizada e controle de custos em tempo
+              real.
             </p>
             <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
               <Link
@@ -91,8 +93,8 @@ export default async function Home() {
                 Tudo o que você precisa para Laboratórios Cloud Modernos
               </h2>
               <p className="mt-2 text-muted-foreground">
-                Conjunto completo de ferramentas para instituições, professores e
-                alunos.
+                Conjunto completo de ferramentas para instituições, professores
+                e alunos.
               </p>
             </div>
 
@@ -122,9 +124,9 @@ export default async function Home() {
                     Laboratórios Compartilhados e Individuais
                   </CardTitle>
                   <CardDescription>
-                    Implante uma única instância compartilhada para demonstrações ao
-                    vivo ou forneça sandboxes dedicados e isolados para cada aluno
-                    matriculado.
+                    Implante uma única instância compartilhada para
+                    demonstrações ao vivo ou forneça sandboxes dedicados e
+                    isolados para cada aluno matriculado.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -138,9 +140,9 @@ export default async function Home() {
                     Testes e Validações Automatizadas
                   </CardTitle>
                   <CardDescription>
-                    Baterias de validação integradas testam portas abertas, endpoints
-                    HTTP e configurações de serviços com pontuação imediata de
-                    aprovação/reprovação e critérios de avaliação.
+                    Baterias de validação integradas testam portas abertas,
+                    endpoints HTTP e configurações de serviços com pontuação
+                    imediata de aprovação/reprovação e critérios de avaliação.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -170,9 +172,10 @@ export default async function Home() {
                     Governança de Custos & Concorrência
                   </CardTitle>
                   <CardDescription>
-                    Orçamentos mensais a nível de instituição, bloqueio automático
-                    de implantações ao atingir limites e limpeza de recursos por TTL
-                    em tempo real para evitar custos imprevistos.
+                    Orçamentos mensais a nível de instituição, bloqueio
+                    automático de implantações ao atingir limites e limpeza de
+                    recursos por TTL em tempo real para evitar custos
+                    imprevistos.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -187,8 +190,8 @@ export default async function Home() {
                   </CardTitle>
                   <CardDescription>
                     Envio gradual de dicas que orienta alunos em dificuldade sem
-                    entregar as soluções prontas, acompanhado de tópicos de discussão
-                    entre colegas e instrutores por laboratório.
+                    entregar as soluções prontas, acompanhado de tópicos de
+                    discussão entre colegas e instrutores por laboratório.
                   </CardDescription>
                 </CardHeader>
               </Card>

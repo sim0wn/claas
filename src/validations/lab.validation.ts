@@ -1,17 +1,94 @@
 import * as z from "zod";
 
+import { optionalText, positiveInt } from "./common";
+
+const labId = positiveInt("Laboratório inválido.");
+const itemId = positiveInt("Item inválido.");
+const optionalId = (message: string) =>
+  z
+    .union([z.literal("").transform(() => undefined), positiveInt(message)])
+    .optional();
+
+export const saveLabValidation = z
+  .object({
+    blueprint: z.string().optional(),
+    bootstrap: z.string().optional(),
+    cloudCredentialId: z.uuid("Selecione uma credencial de nuvem."),
+    description: optionalText,
+    difficulty: z.enum(["guided", "standard", "challenge"]).default("standard"),
+    estimatedHourlyCost: z.coerce
+      .number<string>()
+      .min(0, "O custo por hora deve ser positivo.")
+      .default(25),
+    isShared: z
+      .enum(["true", "false"])
+      .default("true")
+      .transform((value) => value === "true"),
+    labId: optionalId("Laboratório inválido."),
+    lessonId: optionalId("Lição inválida."),
+    title: z
+      .string()
+      .trim()
+      .min(2, "O título do laboratório deve ter pelo menos 2 caracteres."),
+    ttlMinutes: z.coerce
+      .number<string>()
+      .min(5, "O tempo de vida deve ser de pelo menos 5 minutos.")
+      .default(120),
+  })
+  .refine(
+    (value) => value.labId !== undefined || value.lessonId !== undefined,
+    {
+      message: "Informe a lição do laboratório.",
+      path: ["lessonId"],
+    },
+  );
+
+export const deleteLabValidation = z.object({ labId });
+
 export const submitLabValidation = z.object({
-  labId: z.coerce.number(),
+  labId,
   reflectionNotes: z
     .string()
-    .min(5, "Please provide reflection notes of at least 5 characters."),
+    .trim()
+    .min(5, "Escreva uma reflexão com pelo menos 5 caracteres."),
 });
 
 export const gradeSubmissionValidation = z.object({
-  feedbackNotes: z.string().optional(),
+  feedbackNotes: optionalText,
   score: z.coerce
-    .number()
-    .min(0, "Score cannot be negative.")
-    .max(100, "Score cannot exceed 100."),
-  submissionId: z.string().uuid("Invalid submission ID."),
+    .number<string>()
+    .min(0, "A nota não pode ser negativa.")
+    .max(100, "A nota não pode ser maior que 100."),
+  submissionId: z.uuid("Entrega inválida."),
 });
+
+export const viewHintValidation = z.object({
+  hintId: positiveInt("Dica inválida."),
+});
+
+export const saveAssertionValidation = z.object({
+  command: z.string().trim().min(1, "O comando é obrigatório."),
+  expect: optionalText,
+  expectedOutput: optionalText,
+  id: optionalId("Teste inválido."),
+  labId,
+  name: z.string().trim().min(1, "O nome é obrigatório."),
+  points: z.coerce.number<string>().int().min(0).max(100),
+});
+
+export const saveHintValidation = z.object({
+  content: z.string().trim().min(1, "O conteúdo da dica é obrigatório."),
+  id: optionalId("Dica inválida."),
+  labId,
+  tier: z.coerce.number<string>().int().min(1).max(3),
+  title: z.string().trim().min(1, "O título da dica é obrigatório."),
+});
+
+export const saveLearningObjectiveValidation = z.object({
+  description: z.string().trim().min(1, "A descrição é obrigatória."),
+  id: optionalId("Objetivo inválido."),
+  labId,
+  orderIndex: z.coerce.number<string>().int().min(0).default(0),
+});
+
+export const deleteLabContentValidation = z.object({ id: itemId });

@@ -1,0 +1,56 @@
+"use server";
+
+import { and, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+
+import { fail, ok } from "@/lib/action-result";
+import { requireLabAccess, requireLessonAccess } from "@/lib/authorization";
+import { database } from "@/lib/database";
+import { defineAction } from "@/lib/define-action";
+import { lessonPath } from "@/lib/paths";
+import { cloudCredential, lab } from "@/schema";
+import { saveLabValidation } from "@/validations";
+
+/** Cria (informando `lessonId`) ou atualiza (informando `labId`) um laboratório. */
+export const saveLabAction = defineAction(
+  "saveLab",
+  saveLabValidation,
+  async ({ labId, lessonId, ...values }) => {
+    const scope = labId
+      ? await requireLabAccess(labId, { staff: true })
+      : await requireLessonAccess(lessonId!, { staff: true });
+
+    const [credential] = await database
+      .select({ id: cloudCredential.id })
+      .from(cloudCredential)
+      .where(
+        and(
+          eq(cloudCredential.id, values.cloudCredentialId),
+          eq(cloudCredential.organizationId, scope.organizationId),
+          eq(cloudCredential.isActive, true),
+        ),
+      );
+    if (!credential) {
+      return fail("Verifique os campos informados.", {
+        cloudCredentialId: [
+          "A credencial selecionada não pertence à organização ou está inativa.",
+        ],
+      });
+    }
+
+    const [saved] = labId
+      ? await database
+          .update(lab)
+          .set(values)
+          .where(eq(lab.id, labId))
+          .returning()
+      : await database
+          .insert(lab)
+          .values({ ...values, lessonId: scope.lessonId })
+          .returning();
+    if (!saved) return fail("Laboratório não encontrado.");
+
+    revalidatePath(lessonPath(scope), "layout");
+    return ok({ labId: saved.id });
+  },
+);

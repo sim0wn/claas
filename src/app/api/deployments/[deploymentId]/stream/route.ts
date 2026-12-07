@@ -1,75 +1,80 @@
-import { asc, eq } from "drizzle-orm";
-import { headers as nextHeaders } from "next/headers";
-import { type NextRequest, NextResponse } from "next/server";
+import * as z from "zod";
 
-import { auth, database } from "@/lib";
-import { deployment, deploymentLog, deploymentOutput } from "@/schema";
+import { requireDeploymentAccess } from "@/lib/authorization";
+import { getDeploymentSnapshot } from "@/lib/deployment";
+import { recoverStaleDeployment } from "@/lib/deployment-recovery";
+import { isDeploymentInProgress } from "@/lib/deployment-status";
+import { createLogger } from "@/lib/logger";
 
+export const dynamic = "force-dynamic";
+
+const log = createLogger("deployment-stream");
+const POLL_INTERVAL_MS = 2_000;
+
+/**
+ * Server-Sent Events com o andamento de uma implantação: novos logs, status,
+ * custos e saídas. Encerra (evento `done`) quando o provisionamento termina.
+ */
 export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ deploymentId: string }> },
+  request: Request,
+  ctx: RouteContext<"/api/deployments/[deploymentId]/stream">,
 ) {
-  const { deploymentId } = await params;
-  const depId = Number.parseInt(deploymentId, 10);
-
-  if (Number.isNaN(depId)) {
-    return NextResponse.json(
-      { error: "Invalid deployment ID" },
-      { status: 400 },
-    );
+  const parsed = z.coerce
+    .number()
+    .int()
+    .positive()
+    .safeParse((await ctx.params).deploymentId);
+  if (!parsed.success) {
+    return Response.json({ error: "Implantação inválida." }, { status: 400 });
   }
+  const deploymentId = parsed.data;
+  await requireDeploymentAccess(deploymentId);
 
-  const records = await database
-    .select()
-    .from(deployment)
-    .where(eq(deployment.id, depId));
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (event: string, data: unknown) =>
+        controller.enqueue(
+          encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+        );
+      let lastLogId = 0;
+      let lastOutputs = "";
 
-  if (records.length === 0) {
-    return NextResponse.json(
-      { error: "Deployment not found" },
-      { status: 404 },
-    );
-  }
+      try {
+        while (!request.signal.aborted) {
+          await recoverStaleDeployment(deploymentId);
+          const snapshot = await getDeploymentSnapshot(deploymentId, lastLogId);
+          if (!snapshot) break;
 
-  const record = records[0];
-  const headers = await nextHeaders();
-  const session = await auth.api.getSession({ headers });
-  const organization = await auth.api.getOrganization({ headers });
-  const member = await auth.api.getActiveMember({ headers });
-  if (
-    !session ||
-    !organization ||
-    !member ||
-    record.organizationId !== organization.id
-  ) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  if (
-    record.memberId !== null &&
-    record.memberId !== member.id &&
-    session.user.role !== "admin"
-  ) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-  const [logs, outputs] = await Promise.all([
-    database
-      .select()
-      .from(deploymentLog)
-      .where(eq(deploymentLog.deploymentId, depId))
-      .orderBy(asc(deploymentLog.timestamp), asc(deploymentLog.id)),
-    database
-      .select()
-      .from(deploymentOutput)
-      .where(eq(deploymentOutput.deploymentId, depId)),
-  ]);
+          const outputs = JSON.stringify(snapshot.outputs);
+          send("update", {
+            deployment: snapshot.deployment,
+            logs: snapshot.logs,
+            outputs: outputs === lastOutputs ? undefined : snapshot.outputs,
+          });
+          lastLogId = snapshot.logs.at(-1)?.id ?? lastLogId;
+          lastOutputs = outputs;
 
-  return NextResponse.json({
-    deployment: {
-      expiresAt: record.expiresAt,
-      id: record.id,
+          if (!isDeploymentInProgress(snapshot.deployment.status)) break;
+          await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        }
+        send("done", {});
+      } catch (error) {
+        log.error({ deploymentId, err: error }, "deployment stream failed");
+        send("error", {
+          message: "Não foi possível acompanhar a implantação.",
+        });
+      } finally {
+        controller.close();
+      }
     },
-    events: logs,
-    outputs: outputs.filter((output) => !output.sensitive),
-    status: record.status,
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "Content-Type": "text/event-stream",
+    },
   });
 }

@@ -18,9 +18,11 @@ import {
 } from "@/schema";
 
 import { database } from "./database";
+import { createLogger } from "./logger";
 import { resend } from "./resend";
 
 const env = getEnv();
+const log = createLogger("auth");
 
 export const auth = betterAuth({
   advanced: {
@@ -47,7 +49,7 @@ export const auth = betterAuth({
     magicLink({
       async sendMagicLink({ email: to, metadata, url: magicLink }) {
         if (process.env.NODE_ENV === "development") {
-          console.debug(`[Better-Auth] Magic link for ${to}: ${magicLink}`);
+          log.debug({ magicLink, to }, "magic link generated");
         }
         try {
           await resend.emails.send({
@@ -60,7 +62,7 @@ export const auth = betterAuth({
             to,
           });
         } catch (err) {
-          console.error("Failed to send email via Resend:", err);
+          log.error({ err }, "failed to send email via Resend");
         }
       },
     }),

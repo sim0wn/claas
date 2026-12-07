@@ -23,7 +23,10 @@ test("budget reservations conditionally update the budget and ledger atomically"
   );
 
   assert.match(query.sql, /WITH reserved_organization AS/);
-  assert.match(query.sql, /"o"\."current_spend"[\s\S]*<= "o"\."monthly_budget"/);
+  assert.match(
+    query.sql,
+    /"o"\."current_spend"[\s\S]*<= "o"\."monthly_budget"/,
+  );
   assert.match(query.sql, /UPDATE "Deployment" AS d/);
   assert.match(query.sql, /INSERT INTO "DeploymentCostEntry"/);
   assert.match(query.sql, /SELECT id FROM reserved_organization/);
@@ -44,10 +47,14 @@ test("deployment finalization is locked, conditional, and records cost entries o
   assert.match(query.sql, /'release'/);
   assert.match(query.sql, /'usage'/);
   assert.equal(query.sql.includes(";"), false);
-  assert.ok(query.params.includes(JSON.stringify({
-    reason: "deployment_terminated",
-    source: "estimate_pending_billing_reconciliation",
-  })));
+  assert.ok(
+    query.params.includes(
+      JSON.stringify({
+        reason: "deployment_terminated",
+        source: "estimate_pending_billing_reconciliation",
+      }),
+    ),
+  );
 });
 
 test("budget release and stale recovery guard their state transitions", () => {

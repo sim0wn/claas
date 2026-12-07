@@ -1,14 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useActionState, useEffect } from "react";
-import { toast } from "sonner";
+import { useActionState } from "react";
 
 import {
-  PersonalSettingsState,
-  revokeOtherPersonalSessionsAction,
-  revokePersonalSessionFormAction,
-  updatePersonalProfileAction,
+  revokeOtherSessionsAction,
+  revokeSessionAction,
+  updateProfileAction,
 } from "@/actions";
 import {
   Avatar,
@@ -35,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui";
+import { fieldError, useActionFeedback } from "@/hooks/use-action-feedback";
 
 type SettingsProps = {
   profile: {
@@ -52,33 +50,22 @@ type SettingsProps = {
   }>;
 };
 
-const initialState: PersonalSettingsState = {};
-
 export function ProfileSettingsForm({ profile, sessions }: SettingsProps) {
-  const router = useRouter();
   const [profileState, profileAction, profilePending] = useActionState(
-    updatePersonalProfileAction,
-    initialState,
+    updateProfileAction,
+    null,
   );
   const [sessionState, sessionAction, sessionPending] = useActionState(
-    revokePersonalSessionFormAction,
-    initialState,
+    revokeSessionAction,
+    null,
   );
   const [othersState, othersAction, othersPending] = useActionState(
-    revokeOtherPersonalSessionsAction,
-    initialState,
+    revokeOtherSessionsAction,
+    null,
   );
-
-  useEffect(() => {
-    if (profileState.success) {
-      toast.success("Configurações atualizadas.");
-      router.refresh();
-    }
-    if (sessionState.success || othersState.success) {
-      toast.success("Sessões revogadas.");
-      router.refresh();
-    }
-  }, [othersState.success, profileState.success, router, sessionState.success]);
+  useActionFeedback(profileState, { success: "Configurações atualizadas." });
+  useActionFeedback(sessionState, { success: "Sessão revogada." });
+  useActionFeedback(othersState, { success: "Sessões revogadas." });
 
   return (
     <main className="flex gap-6 flex-col">
@@ -98,11 +85,7 @@ export function ProfileSettingsForm({ profile, sessions }: SettingsProps) {
                   name="name"
                   required
                 />
-                {profileState.errors?.name && (
-                  <FieldError
-                    errors={[{ message: profileState.errors.name[0] }]}
-                  />
-                )}
+                <FieldError errors={fieldError(profileState, "name")} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="personal-email">E-mail</FieldLabel>
@@ -125,18 +108,14 @@ export function ProfileSettingsForm({ profile, sessions }: SettingsProps) {
                   </Avatar>
                   <Input
                     defaultValue={profile.image ?? ""}
-                    disabled
                     id="personal-image"
                     name="image"
                     placeholder="https://..."
+                    readOnly
                     type="url"
                   />
                 </div>
-                {profileState.errors?.image && (
-                  <FieldError
-                    errors={[{ message: profileState.errors.image[0] }]}
-                  />
-                )}
+                <FieldError errors={fieldError(profileState, "image")} />
               </Field>
             </FieldGroup>
           </CardContent>

@@ -1,28 +1,40 @@
 import * as z from "zod";
 
-export const createOrganizationValidation = z.object({
-  description: z.string().optional(),
-  maxConcurrentLabs: z.coerce.number().min(1, "Max concurrent labs must be at least 1.").default(20),
-  monthlyBudget: z.coerce.number().min(0, "Monthly budget must be positive.").default(1000),
-  name: z.string().min(2, "Organization name must be at least 2 characters."),
-  slug: z.string().min(2, "Slug must be at least 2 characters.").optional(),
-});
+import { optionalText, organizationIdField } from "./common";
 
-export const updateBudgetValidation = z.object({
-  maxConcurrentLabs: z.coerce.number().min(1, "Max concurrent labs must be at least 1."),
-  monthlyBudget: z.coerce.number().min(0, "Monthly budget must be positive."),
+const organizationFields = {
+  description: optionalText,
+  maxConcurrentLabs: z.coerce
+    .number<string>()
+    .int("Informe um número inteiro.")
+    .min(1, "O limite de laboratórios simultâneos deve ser de pelo menos 1."),
+  monthlyBudget: z.coerce
+    .number<string>()
+    .int("Informe um valor inteiro.")
+    .min(0, "O orçamento mensal não pode ser negativo."),
+  name: z
+    .string()
+    .trim()
+    .min(2, "O nome da instituição deve ter pelo menos 2 caracteres."),
+};
+
+export const createOrganizationValidation = z.object({
+  ...organizationFields,
+  maxConcurrentLabs: organizationFields.maxConcurrentLabs.default(20),
+  monthlyBudget: organizationFields.monthlyBudget.default(1000),
+  slug: z
+    .string()
+    .trim()
+    .min(2, "O identificador deve ter pelo menos 2 caracteres.")
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
 });
 
 export const updateOrganizationSettingsValidation = z.object({
-  description: z.string().trim().optional(),
-  maxConcurrentLabs: z.coerce
-    .number()
-    .int()
-    .min(1, "Max concurrent labs must be at least 1."),
-  monthlyBudget: z.coerce
-    .number()
-    .int()
-    .min(0, "Monthly budget must be positive."),
-  name: z.string().trim().min(2, "Organization name must be at least 2 characters."),
-  slug: z.string().trim().min(2, "Slug must be at least 2 characters."),
+  ...organizationFields,
+  organizationId: organizationIdField,
+  slug: z
+    .string()
+    .trim()
+    .min(2, "O identificador deve ter pelo menos 2 caracteres."),
 });

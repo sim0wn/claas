@@ -44,6 +44,7 @@ export type ProvisioningLogEvent = {
 };
 
 export type TerraformOutputRecord = {
+  description?: string;
   key: string;
   sensitive: boolean;
   type: string;
@@ -52,7 +53,6 @@ export type TerraformOutputRecord = {
 
 export type TerraformRunResult = {
   error?: string;
-  events: ProvisioningLogEvent[];
   status: "destroyed" | "failed" | "running";
   success: boolean;
   tfState?: string;

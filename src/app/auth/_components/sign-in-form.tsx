@@ -20,9 +20,11 @@ import {
   FieldLabel,
   Input,
 } from "@/components/ui";
+import { fieldError, useActionFeedback } from "@/hooks/use-action-feedback";
 
 export function SignInForm() {
-  const [state, formAction, pending] = useActionState(signInAction, {});
+  const [state, formAction, pending] = useActionState(signInAction, null);
+  useActionFeedback(state);
 
   return (
     <Card>
@@ -34,13 +36,11 @@ export function SignInForm() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <form action={formAction}>
+        <form action={formAction} id="sign-in-form">
           <Field>
             <FieldLabel htmlFor="email">E-mail</FieldLabel>
             <Input id="email" name="email" type="email" />
-            {state.validation?.fieldErrors?.email.map((error, index) => (
-              <FieldError key={index}>{error}</FieldError>
-            ))}
+            <FieldError errors={fieldError(state, "email")} />
           </Field>
         </form>
       </CardContent>

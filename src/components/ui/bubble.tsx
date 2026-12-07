@@ -1,8 +1,8 @@
-import { mergeProps } from "@base-ui/react/merge-props"
-import { useRender } from "@base-ui/react/use-render"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
-import * as React from "react"
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
+import { cva, type VariantProps } from "class-variance-authority";
+import { cn } from "cn";
+import * as React from "react";
 
 function BubbleGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
@@ -11,7 +11,7 @@ function BubbleGroup({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="bubble-group"
       {...props}
     />
-  )
+  );
 }
 
 const bubbleVariants = cva(
@@ -38,8 +38,8 @@ const bubbleVariants = cva(
           "*:data-[slot=bubble-content]:bg-[oklch(from_var(--primary)_0.93_calc(c*0.4)_h)] *:data-[slot=bubble-content]:text-foreground dark:*:data-[slot=bubble-content]:bg-[oklch(from_var(--primary)_0.3_calc(c*0.4)_h)] [&>[data-slot=bubble-content]:is(button,a):hover]:bg-[oklch(from_var(--primary)_0.88_calc(c*0.5)_h)] dark:[&>[data-slot=bubble-content]:is(button,a):hover]:bg-[oklch(from_var(--primary)_0.35_calc(c*0.5)_h)]",
       },
     },
-  }
-)
+  },
+);
 
 function Bubble({
   align = "start",
@@ -48,7 +48,7 @@ function Bubble({
   ...props
 }: React.ComponentProps<"div"> &
   VariantProps<typeof bubbleVariants> & {
-    align?: "end" | "start"
+    align?: "end" | "start";
   }) {
   return (
     <div
@@ -58,7 +58,7 @@ function Bubble({
       data-variant={variant}
       {...props}
     />
-  )
+  );
 }
 
 function BubbleContent({
@@ -72,16 +72,16 @@ function BubbleContent({
       {
         className: cn(
           "w-fit max-w-full min-w-0 overflow-hidden rounded-xl border border-transparent px-3 py-2 text-sm leading-relaxed wrap-break-word group-data-[align=end]/bubble:self-end [button]:text-left [button,a]:transition-colors [button,a]:outline-none [button,a]:focus-visible:border-ring [button,a]:focus-visible:ring-3 [button,a]:focus-visible:ring-ring/50",
-          className
+          className,
         ),
       },
-      props
+      props,
     ),
     render,
     state: {
       slot: "bubble-content",
     },
-  })
+  });
 }
 
 const bubbleReactionsVariants = cva(
@@ -101,8 +101,8 @@ const bubbleReactionsVariants = cva(
         top: "top-0 -translate-y-3/4",
       },
     },
-  }
-)
+  },
+);
 
 function BubbleReactions({
   align = "end",
@@ -110,8 +110,8 @@ function BubbleReactions({
   side = "bottom",
   ...props
 }: React.ComponentProps<"div"> & {
-  align?: "end" | "start"
-  side?: "bottom" | "top"
+  align?: "end" | "start";
+  side?: "bottom" | "top";
 }) {
   return (
     <div
@@ -121,7 +121,7 @@ function BubbleReactions({
       data-slot="bubble-reactions"
       {...props}
     />
-  )
+  );
 }
 
-export { Bubble, BubbleContent, BubbleGroup, BubbleReactions }
+export { Bubble, BubbleContent, BubbleGroup, BubbleReactions };

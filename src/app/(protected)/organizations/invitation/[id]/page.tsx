@@ -48,7 +48,7 @@ export default async function InvitePage({
           <CardFooter className="flex justify-center">
             <Link
               className={buttonVariants({ variant: "outline" })}
-              href="/sign-in"
+              href="/auth"
             >
               Voltar à página de acesso
             </Link>

@@ -412,6 +412,7 @@ export const deploymentOutput = snakeCase.table(
     deploymentId: integer()
       .notNull()
       .references(() => deployment.id, { onDelete: "cascade" }),
+    description: text(),
     id: integer().generatedAlwaysAsIdentity().primaryKey(),
     key: text().notNull(),
     sensitive: boolean().default(false).notNull(),

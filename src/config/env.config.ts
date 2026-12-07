@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { createLogger } from "@/lib/logger";
+
 const envSchema = z.object({
   BETTER_AUTH_SECRET: z
     .string()
@@ -15,15 +17,19 @@ const envSchema = z.object({
 
 type Env = z.infer<typeof envSchema>;
 
-let cachedEnv: Env;
+let cachedEnv: Env | undefined;
 
 export function getEnv(): Env {
-  try {
-    if (!cachedEnv) {
-      cachedEnv = envSchema.parse(process.env);
-    }
-  } catch (error) {
-    console.error("Invalid environment variables:", error);
+  if (cachedEnv) return cachedEnv;
+
+  const parsed = envSchema.safeParse(process.env);
+  if (!parsed.success) {
+    createLogger("env").error(
+      { issues: z.flattenError(parsed.error).fieldErrors },
+      "invalid environment variables",
+    );
+    throw new Error("Variáveis de ambiente inválidas.");
   }
+  cachedEnv = parsed.data;
   return cachedEnv;
 }

@@ -72,7 +72,9 @@ export function validateTerraformBlueprint(
       });
     }
 
-    const withoutComments = rawLine.replace(/(["']).*?\1/g, "").replace(/#.*/, "");
+    const withoutComments = rawLine
+      .replace(/(["']).*?\1/g, "")
+      .replace(/#.*/, "");
     for (const character of withoutComments) {
       if (character === "{") braceDepth += 1;
       if (character === "}") braceDepth -= 1;
@@ -102,7 +104,9 @@ export function validateTerraformBlueprint(
     }
 
     if (
-      !rawLine.match(/^\s*(#|\/\/|\/\*|\}|\w[\w-]*(\s+"[^"]*")*(\s*=|\s*\{|\s*$))/)
+      !rawLine.match(
+        /^\s*(#|\/\/|\/\*|\}|\w[\w-]*(\s+"[^"]*")*(\s*=|\s*\{|\s*$))/,
+      )
     ) {
       diagnostics.push({
         code: "TF005",

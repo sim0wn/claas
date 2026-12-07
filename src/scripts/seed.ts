@@ -304,11 +304,13 @@ resource "aws_instance" "cluster_node" {
 }
 
 output "ip_address" {
-  value = "54.210.14.88"
+  description = "Endereço IP público da instância."
+  value       = "54.210.14.88"
 }
 
 output "endpoint_url" {
-  value = "http://54.210.14.88:8080"
+  description = "URL de acesso ao serviço publicado."
+  value       = "http://54.210.14.88:8080"
 }`,
         bootstrap:
           "#!/bin/bash\nsudo apt update && sudo apt install -y nginx nodejs\nsudo systemctl restart nginx",
@@ -704,6 +706,7 @@ resource "aws_instance" "student_proxy" {
     await database.insert(deploymentOutput).values([
       {
         deploymentId: activeSharedDeployment.id,
+        description: "Endereço IP público da instância.",
         key: "ip_address",
         sensitive: false,
         type: "string",
@@ -711,6 +714,7 @@ resource "aws_instance" "student_proxy" {
       },
       {
         deploymentId: activeSharedDeployment.id,
+        description: "URL de acesso ao serviço publicado.",
         key: "endpoint_url",
         sensitive: false,
         type: "string",
@@ -718,6 +722,7 @@ resource "aws_instance" "student_proxy" {
       },
       {
         deploymentId: activeSharedDeployment.id,
+        description: "Comando para acessar a instância via SSH.",
         key: "ssh_command",
         sensitive: false,
         type: "string",

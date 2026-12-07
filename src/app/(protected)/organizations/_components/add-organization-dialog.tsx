@@ -2,10 +2,9 @@
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Plus } from "lucide-react";
-import { useActionState, useEffect } from "react";
-import { toast } from "sonner";
+import { useActionState, useState } from "react";
 
-import { addOrganizationAction } from "@/actions";
+import { createOrganizationAction } from "@/actions";
 import {
   Button,
   Dialog,
@@ -23,25 +22,19 @@ import {
   Input,
   Textarea,
 } from "@/components/ui";
+import { fieldError, useActionFeedback } from "@/hooks/use-action-feedback";
 
 export function AddOrganizationDialog() {
   const [state, formAction, pending] = useActionState(
-    addOrganizationAction,
-    Object.create(null),
+    createOrganizationAction,
+    null,
   );
-  const handle = DialogPrimitive.createHandle();
+  const [handle] = useState(() => DialogPrimitive.createHandle());
 
-  useEffect(() => {
-    if (state.success) {
-      toast.success("Instituição criada com sucesso!");
-      handle.close();
-    } else if (state.errors) {
-      const errorList = Object.values(state.errors).flat() as unknown[];
-      if (errorList.length > 0 && typeof errorList[0] === "string") {
-        toast.error(errorList[0]);
-      }
-    }
-  }, [state, handle]);
+  useActionFeedback(state, {
+    onSuccess: () => handle.close(),
+    success: "Instituição criada com sucesso!",
+  });
 
   return (
     <Dialog handle={handle}>
@@ -63,7 +56,7 @@ export function AddOrganizationDialog() {
 
         <form action={formAction} id="create-org-form">
           <FieldGroup className="space-y-4 py-2">
-            <Field data-invalid={Boolean(state.errors?.name)}>
+            <Field data-invalid={Boolean(fieldError(state, "name"))}>
               <FieldLabel htmlFor="org-name">Nome da Instituição</FieldLabel>
               <Input
                 id="org-name"
@@ -71,24 +64,20 @@ export function AddOrganizationDialog() {
                 placeholder="Ex: Departamento de Engenharia de Software"
                 required
               />
-              {state.errors?.name && (
-                <FieldError errors={[{ message: state.errors.name[0] }]} />
-              )}
+              <FieldError errors={fieldError(state, "name")} />
             </Field>
 
-            <Field data-invalid={Boolean(state.errors?.slug)}>
+            <Field data-invalid={Boolean(fieldError(state, "slug"))}>
               <FieldLabel htmlFor="org-slug">Slug / Identificador</FieldLabel>
               <Input
                 id="org-slug"
                 name="slug"
                 placeholder="Ex: engenharia-software"
               />
-              {state.errors?.slug && (
-                <FieldError errors={[{ message: state.errors.slug[0] }]} />
-              )}
+              <FieldError errors={fieldError(state, "slug")} />
             </Field>
 
-            <Field data-invalid={Boolean(state.errors?.description)}>
+            <Field>
               <FieldLabel htmlFor="org-desc">Descrição</FieldLabel>
               <Textarea
                 id="org-desc"
@@ -99,7 +88,7 @@ export function AddOrganizationDialog() {
             </Field>
 
             <div className="grid grid-cols-2 gap-4">
-              <Field data-invalid={Boolean(state.errors?.monthlyBudget)}>
+              <Field data-invalid={Boolean(fieldError(state, "monthlyBudget"))}>
                 <FieldLabel htmlFor="org-budget">
                   Orçamento Mensal ($)
                 </FieldLabel>
@@ -110,14 +99,12 @@ export function AddOrganizationDialog() {
                   name="monthlyBudget"
                   type="number"
                 />
-                {state.errors?.monthlyBudget && (
-                  <FieldError
-                    errors={[{ message: state.errors.monthlyBudget[0] }]}
-                  />
-                )}
+                <FieldError errors={fieldError(state, "monthlyBudget")} />
               </Field>
 
-              <Field data-invalid={Boolean(state.errors?.maxConcurrentLabs)}>
+              <Field
+                data-invalid={Boolean(fieldError(state, "maxConcurrentLabs"))}
+              >
                 <FieldLabel htmlFor="org-concurrent">
                   Máx. Laboratórios Simultâneos
                 </FieldLabel>
@@ -128,11 +115,7 @@ export function AddOrganizationDialog() {
                   name="maxConcurrentLabs"
                   type="number"
                 />
-                {state.errors?.maxConcurrentLabs && (
-                  <FieldError
-                    errors={[{ message: state.errors.maxConcurrentLabs[0] }]}
-                  />
-                )}
+                <FieldError errors={fieldError(state, "maxConcurrentLabs")} />
               </Field>
             </div>
           </FieldGroup>

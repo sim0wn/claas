@@ -5,19 +5,16 @@ import type { CostEstimate } from "@/lib/cost/types";
 import { estimateAwsCosts } from "@/lib/cost/aws-adapter";
 import { parseTerraformPlanResources } from "@/lib/cost/terraform-plan";
 import { database } from "@/lib/database";
-import { parseTerraformPlanProgressLine } from "@/lib/terraform/plan-progress";
+import { createLogger } from "@/lib/logger";
 import {
   cloudCredential as cloudCredentialTable,
   deploymentLog as deploymentLogTable,
   deploymentOutput as deploymentOutputTable,
   deployment as deploymentTable,
   lab as labTable,
-  type ValidationAssertion,
-  type ValidationResult,
 } from "@/schema";
 
 import type {
-  AssertionRunSummary,
   CloudCredentialRecord,
   ProvisioningLogEvent,
   TerraformOutputRecord,
@@ -26,79 +23,65 @@ import type {
 
 import {
   getTerraformExecutor,
+  TerraformCommandError,
+  type TerraformExecutor,
   type TerraformOutputHandler,
-  type TerraformOutputStream,
   type TerraformWorkspace,
-} from "./executor";
-import { parseTerraformOutputs } from "./outputs";
+} from "./executors";
+import { extractOutputDescriptions, parseTerraformOutputs } from "./outputs";
+import { createPlanProgressTracker } from "./plan-progress";
 import { terraformJsonWithCredentials } from "./provider-config";
 
+type DeploymentRecord = NonNullable<Awaited<ReturnType<typeof loadDeployment>>>;
+
+type RunOptions = {
+  /** Mensagem usada quando o comando não produz saída. */
+  emptyMessage?: string;
+  onOutput?: TerraformOutputHandler;
+  /** Não registra "Executing"/resumo (o chamador faz o próprio log). */
+  silent?: boolean;
+};
+
+type RunSummary = Omit<TerraformRunResult, "error">;
+
+const log = createLogger("terraform");
+
+const HEARTBEAT_INTERVAL_MS = 60_000;
+
+/**
+ * Orquestra o ciclo de vida do Terraform de uma implantação.
+ *
+ * Todo o registro de progresso passa por `run` (comandos) e `guard` (início,
+ * falha e limpeza de cada fluxo); os fluxos só descrevem os passos.
+ */
 export class TerraformRunner {
   private costPlanReady = false;
   private credential: CloudCredentialRecord | null = null;
-  private events: ProvisioningLogEvent[] = [];
-  private readonly executor;
+  private descriptions: Record<string, string> = {};
+  private readonly executor: TerraformExecutor;
   private originalBlueprint: null | string = null;
+  private readonly ready: Promise<void>;
   private workspace: null | TerraformWorkspace = null;
 
   constructor(private readonly deploymentId: number) {
     this.executor = getTerraformExecutor(deploymentId);
+    // Verifica os pré-requisitos já na criação; o resultado é aguardado no início de cada fluxo.
+    this.ready = this.executor.initialize();
+    this.ready.catch(() => undefined);
   }
 
   async apply(): Promise<TerraformRunResult> {
-    this.resetRunState(this.costPlanReady && this.workspace !== null);
-    const record = await this.loadDeployment().catch(async (error: unknown) => {
-      await this.discardCostEstimate();
-      throw error;
-    });
-    if (!record) {
-      await this.discardCostEstimate();
-      return this.failure("Deployment record not found in database.");
-    }
+    const reuseCostPlan = this.costPlanReady && this.workspace !== null;
+    this.resetRunState(reuseCostPlan);
 
-    this.credential = record.credential;
-    try {
+    return this.guard("apply", { keepWorkspaceOnSuccess: true }, async () => {
+      const record = await this.loadRecord();
       await this.log(
         "plan",
         "Initializing deployment workspace and checking prerequisites...",
       );
-    } catch (error) {
-      await this.discardCostEstimate();
-      throw error;
-    }
+      this.assertRunnable(record, { requireCredential: true });
 
-    if (!record.lab.blueprint?.trim()) {
-      await this.discardCostEstimate();
-      await this.log("plan", "The lab has no Terraform blueprint configured.", "error");
-      await this.updateDeployment({ status: "failed" });
-      return this.failure("O laboratório não possui um blueprint Terraform.");
-    }
-
-    if (record.lab.cloudCredentialId && !this.credential) {
-      await this.discardCostEstimate();
-      await this.log(
-        "plan",
-        "The configured cloud credential is missing or inactive.",
-        "error",
-      );
-      await this.updateDeployment({ status: "failed" });
-      return this.failure("A credencial de nuvem configurada está ausente ou inativa.");
-    }
-
-    let result: TerraformRunResult;
-    try {
-      const reuseCostPlan = this.costPlanReady && this.workspace !== null;
-      if (!reuseCostPlan) {
-        await this.prepareWorkspace(
-          record.lab.blueprint,
-          record.lab.bootstrap,
-          record.deployment.tfState,
-        );
-      }
-      await this.logCredential();
-      await this.assertTerraformAvailable();
-
-      const env = this.commandEnvironment();
       if (reuseCostPlan) {
         await this.log(
           "plan",
@@ -106,163 +89,51 @@ export class TerraformRunner {
           "success",
         );
       } else {
-        await this.log("init", "Executing: terraform init -no-color");
-        const init = await this.execute("terraform init -no-color", env);
-        await this.log(
-          "init",
-          summarizeTerraformOutput(init.stdout || init.stderr),
-          "success",
-        );
-
-        await this.log("plan", "Refreshing and saving Terraform plan...");
-        const plan = await this.executePlan(env);
-        await this.log(
-          "plan",
-          summarizeTerraformOutput(plan.stdout || plan.stderr),
-          "success",
-        );
+        await this.prepareWorkspace(record, "plan");
+        await this.initAndPlan();
       }
 
-      await this.log(
-        "apply",
-        "Executing: terraform apply -no-color tfplan",
-      );
-      const applied = await this.execute(
-        "terraform apply -no-color tfplan",
-        env,
-      );
-      await this.log(
-        "apply",
-        summarizeTerraformOutput(applied.stdout || applied.stderr),
-        "success",
-      );
-
-      const outputResult = await this.execute("terraform output -json", env);
-      const outputRecords = parseTerraformOutputs(
-        outputResult.stdout,
-        this.credential?.sessionToken,
-      );
-      await persistTerraformOutputs(this.deploymentId, outputRecords);
-      await this.log(
-        "output",
-        outputRecords.length > 0
-          ? `Captured ${outputRecords.length} Terraform outputs.`
-          : summarizeTerraformOutput(outputResult.stderr) ||
-              "No Terraform outputs declared.",
-        "success",
-      );
-
-      const tfState = (await this.workspace?.readFile("terraform.tfstate")) ?? "";
+      await this.run("apply", ["apply", "-no-color", "tfplan"]);
+      await this.captureOutputs();
+      const tfState = await this.readState();
       await this.log(
         "ready",
         "Terraform apply completed and outputs were stored.",
         "success",
       );
-      await this.updateDeployment({
-        status: "running",
-        tfState,
-      });
-
-      result = {
-        events: this.events,
-        status: "running",
-        success: true,
-        tfState,
-      };
-    } catch (error) {
-      const message = this.sanitize(terraformErrorMessage(error));
-      await this.log("error", `Terraform error: ${message}`, "error");
-      await this.updateDeployment({ status: "failed" });
-      result = this.failure(message);
-    }
-
-    try {
-      await this.finishWorkspace();
-    } catch (error) {
-      const message = this.sanitize(terraformErrorMessage(error));
-      await this.log("error", `Workspace cleanup failed: ${message}`, "error");
-      await this.updateDeployment({ status: "failed" });
-      result = this.failure(message);
-    }
-    return result;
+      await this.updateDeployment({ status: "running", tfState });
+      return { status: "running", success: true, tfState };
+    });
   }
 
   async destroy(): Promise<TerraformRunResult> {
     this.resetRunState();
-    const record = await this.loadDeployment();
-    if (!record) {
-      return this.failure("Deployment record not found in database.");
-    }
 
-    this.credential = record.credential;
-    await this.log(
+    return this.guard(
       "destroy",
-      "Initiating resource teardown (terraform destroy)...",
-      "warning",
+      { keepWorkspaceOnSuccess: false },
+      async () => {
+        const record = await this.loadRecord();
+        await this.log(
+          "destroy",
+          "Initiating resource teardown (terraform destroy)...",
+          "warning",
+        );
+        this.assertRunnable(record);
+
+        await this.prepareWorkspace(record, "destroy");
+        await this.run("init", ["init", "-no-color"]);
+        await this.run("destroy", ["destroy", "-auto-approve", "-no-color"], {
+          emptyMessage: "All cloud resources destroyed successfully.",
+        });
+        await this.updateDeployment({
+          destroyedAt: new Date(),
+          status: "destroyed",
+          stoppedAt: new Date(),
+        });
+        return { status: "destroyed", success: true };
+      },
     );
-
-    if (!record.lab.blueprint?.trim()) {
-      const message = "The lab has no Terraform blueprint to restore.";
-      await this.log("destroy", message, "error");
-      await this.updateDeployment({ status: "failed" });
-      return this.failure(message);
-    }
-
-    let result: TerraformRunResult;
-    let destroyed = false;
-    try {
-      await this.log(
-        "destroy",
-        "Restoring workspace files from database (blueprint, state, bootstrap)...",
-      );
-      await this.prepareWorkspace(
-        record.lab.blueprint,
-        record.lab.bootstrap,
-        record.deployment.tfState,
-      );
-      await this.log("destroy", "Workspace restored successfully.");
-      await this.logCredential("destroy");
-      await this.assertTerraformAvailable();
-
-      const env = this.commandEnvironment();
-      await this.log("init", "Executing: terraform init -no-color");
-      const init = await this.execute("terraform init -no-color", env);
-      await this.log("init", summarizeTerraformOutput(init.stdout || init.stderr), "success");
-
-      await this.log("destroy", "Executing: terraform destroy -auto-approve -no-color");
-      const output = await this.execute(
-        "terraform destroy -auto-approve -no-color",
-        env,
-      );
-      await this.log(
-        "destroy",
-        summarizeTerraformOutput(output.stdout || output.stderr) ||
-          "All cloud resources destroyed successfully.",
-        "success",
-      );
-      await this.updateDeployment({
-        destroyedAt: new Date(),
-        status: "destroyed",
-        stoppedAt: new Date(),
-      });
-      destroyed = true;
-      result = { events: this.events, status: "destroyed", success: true };
-    } catch (error) {
-      const message = this.sanitize(terraformErrorMessage(error));
-      await this.log("destroy", `Cleanup notice: ${message}`, "error");
-      await this.updateDeployment({ status: "failed" });
-      result = this.failure(message);
-    }
-
-    try {
-      await this.finishWorkspace(destroyed);
-    } catch (error) {
-      const message = this.sanitize(terraformErrorMessage(error));
-      await this.log("destroy", `Workspace cleanup failed: ${message}`, "error");
-      await this.updateDeployment({ status: "failed" });
-      result = this.failure(message);
-    }
-    return result;
   }
 
   async discardCostEstimate(): Promise<void> {
@@ -273,10 +144,13 @@ export class TerraformRunner {
   async estimateCost(ttlMinutes: number): Promise<CostEstimate | null> {
     await this.discardCostEstimate();
     this.resetRunState();
-    const record = await this.loadDeployment();
+    const record = await loadDeployment(this.deploymentId);
     if (!record?.lab.blueprint?.trim()) return null;
     this.credential = record.credential;
-    await this.log("estimate", "Estimating deployment cost before provisioning...");
+    await this.log(
+      "estimate",
+      "Estimating deployment cost before provisioning...",
+    );
 
     if (this.credential?.provider !== "aws") {
       await this.log(
@@ -286,198 +160,82 @@ export class TerraformRunner {
       return null;
     }
 
+    const stopHeartbeat = this.startHeartbeat();
     let reuseForApply = false;
     try {
-      await this.log("estimate", "Preparing Terraform workspace...");
-      await this.prepareWorkspace(
-        record.lab.blueprint,
-        record.lab.bootstrap,
-        record.deployment.tfState,
-      );
-      const env = this.commandEnvironment();
-      await this.assertTerraformAvailable();
-      await this.log("init", "Executing: terraform init -no-color");
-      const init = await this.execute("terraform init -no-color", env);
-      await this.log(
-        "init",
-        summarizeTerraformOutput(init.stdout || init.stderr),
-        "success",
-      );
+      await this.ready;
+      await this.prepareWorkspace(record, "estimate");
+      await this.initAndPlan();
 
-      await this.log("plan", "Refreshing and saving Terraform plan...");
-      const plan = await this.executePlan(env);
-      await this.log(
-        "plan",
-        summarizeTerraformOutput(plan.stdout || plan.stderr),
-        "success",
+      const { stdout } = await this.run(
+        "estimate",
+        ["show", "-json", "tfplan"],
+        { silent: true },
       );
-
-      await this.log("estimate", "Reading resources from the Terraform plan...");
-      const { stdout } = await this.execute("terraform show -json tfplan", env);
-      const resources = parseTerraformPlanResources(JSON.parse(stdout));
       const estimate = estimateAwsCosts({
         region: this.credential.region ?? "us-east-1",
-        resources,
+        resources: parseTerraformPlanResources(JSON.parse(stdout)),
         ttlMinutes,
       });
       reuseForApply = this.executor.kind === "local";
       this.costPlanReady = reuseForApply;
       return estimate;
     } catch (error) {
-      await this.log(
-        "estimate",
-        `Cost estimation failed; using the lab cost fallback: ${this.sanitize(terraformErrorMessage(error))}`,
-        "error",
+      const message = this.describe(error);
+      log.warn(
+        { deploymentId: this.deploymentId, err: error },
+        "cost estimation failed",
       );
-      throw new Error(this.sanitize(terraformErrorMessage(error)));
+      await this.safely(() =>
+        this.log(
+          "estimate",
+          `Cost estimation failed; using the lab cost fallback: ${message}`,
+          "error",
+        ),
+      );
+      throw new Error(message);
     } finally {
+      stopHeartbeat();
       if (!reuseForApply) await this.finishWorkspace(true);
     }
   }
 
-  private async assertTerraformAvailable(): Promise<void> {
-    try {
-      await this.execute("terraform version", this.commandEnvironment());
-    } catch (error) {
-      const message = terraformErrorMessage(error);
-      if (/ENOENT|not found|command not found|spawn terraform/i.test(message)) {
-        throw new Error(
-          this.executor.kind === "vercel"
-            ? "Terraform is not installed in the Vercel Sandbox image. Set TERRAFORM_SANDBOX_IMAGE to an image containing Terraform."
-            : "Terraform is not installed on the deployment host.",
-        );
-      }
-      throw error;
+  private assertRunnable(
+    record: DeploymentRecord,
+    { requireCredential = false } = {},
+  ): void {
+    if (!record.lab.blueprint?.trim()) {
+      throw new Error("O laboratório não possui um blueprint Terraform.");
     }
-  }
-
-  private commandEnvironment(): NodeJS.ProcessEnv {
-    return { ...process.env };
-  }
-
-  private async execute(
-    command: string,
-    env: NodeJS.ProcessEnv,
-    onOutput?: TerraformOutputHandler,
-  ): Promise<{ stderr: string; stdout: string }> {
-    if (!this.workspace) {
-      throw new Error("Terraform workspace has not been initialized.");
-    }
-    const heartbeat = setInterval(() => {
-      void database
-        .update(deploymentTable)
-        .set({ updatedAt: new Date() })
-        .where(
-          and(
-            eq(deploymentTable.id, this.deploymentId),
-            inArray(deploymentTable.status, ["pending", "provisioning"]),
-          ),
-        )
-        .catch((error: unknown) => {
-          console.error(
-            `Failed to update provisioning heartbeat for deployment ${this.deploymentId}:`,
-            error,
-          );
-        });
-    }, 60_000);
-
-    try {
-      return await this.workspace.execute(command, env, onOutput);
-    } catch (error) {
-      if (typeof error === "object" && error !== null) {
-        const commandError = error as {
-          message?: string;
-          stderr?: string;
-          stdout?: string;
-        };
-        throw Object.assign(
-          new Error(commandError.message ?? String(error)),
-          {
-            stderr: commandError.stderr,
-            stdout: commandError.stdout,
-          },
-        );
-      }
-      throw error;
-    } finally {
-      clearInterval(heartbeat);
-    }
-  }
-
-  private async executePlan(
-    env: NodeJS.ProcessEnv,
-  ): Promise<{ stderr: string; stdout: string }> {
-    const startedAt = Date.now();
-    const refreshedResources = new Set<string>();
-    const readDataSources = new Set<string>();
-    let pendingLine = "";
-    let latestProgress: null | string = null;
-    let loggingProgress = false;
-
-    const onOutput: TerraformOutputHandler = (
-      stream: TerraformOutputStream,
-      chunk: string,
-    ) => {
-      if (stream !== "stdout") return;
-      const lines = `${pendingLine}${chunk}`.split(/\r?\n/);
-      pendingLine = lines.pop() ?? "";
-
-      for (const line of lines) {
-        const progress = parseTerraformPlanProgressLine(line);
-        if (progress?.kind === "data-source-read") {
-          readDataSources.add(progress.address);
-          latestProgress = "Terraform is reading data sources.";
-        } else if (progress?.kind === "resource-refresh") {
-          refreshedResources.add(progress.address);
-          latestProgress = "Terraform is refreshing resource state.";
-        }
-      }
-    };
-
-    if (this.executor.kind !== "local") {
-      return this.execute("terraform plan -no-color -out=tfplan", env);
-    }
-
-    const progressInterval = setInterval(() => {
-      if (loggingProgress) return;
-      const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
-      const progress = latestProgress
-        ? `${latestProgress} ${refreshedResources.size} resources refreshed and ${readDataSources.size} data sources read so far.`
-        : "Terraform has not emitted resource refresh or data-source progress yet.";
-      loggingProgress = true;
-      void this.log(
-        "plan",
-        `Terraform plan is still running (${elapsedSeconds}s elapsed). ${progress} If it remains here, check provider/API connectivity, credentials, data sources, and state locking.`,
-      )
-        .catch((error: unknown) => {
-          console.error(
-            `Failed to persist Terraform plan progress for deployment ${this.deploymentId}:`,
-            error,
-          );
-        })
-        .finally(() => {
-          loggingProgress = false;
-        });
-    }, 30_000);
-
-    try {
-      return await this.execute(
-        "terraform plan -no-color -out=tfplan",
-        env,
-        onOutput,
+    if (requireCredential && record.lab.cloudCredentialId && !this.credential) {
+      throw new Error(
+        "A credencial de nuvem configurada está ausente ou inativa.",
       );
-    } finally {
-      clearInterval(progressInterval);
     }
   }
 
-  private failure(error: string): TerraformRunResult {
-    return {
-      error: this.sanitize(error),
-      events: this.events,
-      status: "failed",
-      success: false,
-    };
+  private async captureOutputs(): Promise<void> {
+    const result = await this.run("output", ["output", "-json"], {
+      silent: true,
+    });
+    const outputs = parseTerraformOutputs(result.stdout, {
+      descriptions: this.descriptions,
+      sessionToken: this.credential?.sessionToken,
+    });
+    await persistTerraformOutputs(this.deploymentId, outputs);
+    await this.log(
+      "output",
+      outputs.length > 0
+        ? `Captured ${outputs.length} Terraform outputs.`
+        : summarizeTerraformOutput(result.stderr) ||
+            "No Terraform outputs declared.",
+      "success",
+    );
+  }
+
+  /** Mensagem segura para log: resumo do erro sem segredos da credencial. */
+  private describe(error: unknown): string {
+    return this.sanitize(terraformErrorMessage(error));
   }
 
   private async finishWorkspace(remove = false): Promise<void> {
@@ -487,35 +245,102 @@ export class TerraformRunner {
     this.workspace = null;
 
     try {
-      if (this.originalBlueprint !== null) {
+      if (remove) {
+        await workspace.remove();
+      } else if (this.originalBlueprint !== null) {
+        // main.tf.json contém as credenciais: devolve o blueprint original.
         await workspace.removeFile("main.tf.json");
         await workspace.writeFile("main.tf", this.originalBlueprint);
       }
-      if (remove) await workspace.remove();
     } finally {
       await workspace.close();
     }
   }
 
-  private async loadDeployment() {
-    const records = await database
-      .select()
-      .from(deploymentTable)
-      .innerJoin(labTable, eq(labTable.id, deploymentTable.labId))
-      .leftJoin(
-        cloudCredentialTable,
-        eq(cloudCredentialTable.id, labTable.cloudCredentialId),
-      )
-      .where(eq(deploymentTable.id, this.deploymentId));
-    const record = records[0];
-    if (!record) return null;
-    return {
-      credential: record.CloudCredential?.isActive
-        ? record.CloudCredential
-        : null,
-      deployment: record.Deployment,
-      lab: record.Lab,
-    };
+  /**
+   * Executa um fluxo (apply/destroy) com tratamento único de falha: log no
+   * banco (para o aluno), log estruturado no servidor, preservação do tfstate,
+   * status `failed` e limpeza do workspace.
+   */
+  private async guard(
+    flow: "apply" | "destroy",
+    { keepWorkspaceOnSuccess }: { keepWorkspaceOnSuccess: boolean },
+    work: () => Promise<RunSummary>,
+  ): Promise<TerraformRunResult> {
+    const stopHeartbeat = this.startHeartbeat();
+    let result: TerraformRunResult;
+    let succeeded = false;
+
+    try {
+      await this.ready;
+      result = await work();
+      succeeded = true;
+    } catch (error) {
+      const message = this.describe(error);
+      log.error(
+        { deploymentId: this.deploymentId, err: error, flow },
+        "terraform flow failed",
+      );
+      await this.safely(async () => {
+        await this.log("error", `Terraform error: ${message}`, "error");
+        await this.persistStateAfterFailure();
+        await this.updateDeployment({ status: "failed" });
+      });
+      result = { error: message, status: "failed", success: false };
+    }
+
+    try {
+      await this.finishWorkspace(!(succeeded && keepWorkspaceOnSuccess));
+    } catch (error) {
+      const message = this.describe(error);
+      log.error(
+        { deploymentId: this.deploymentId, err: error, flow },
+        "terraform workspace cleanup failed",
+      );
+      await this.safely(async () => {
+        await this.log(
+          "error",
+          `Workspace cleanup failed: ${message}`,
+          "error",
+        );
+        await this.updateDeployment({ status: "failed" });
+      });
+      result = { error: message, status: "failed", success: false };
+    } finally {
+      stopHeartbeat();
+    }
+    return result;
+  }
+
+  private async initAndPlan(): Promise<void> {
+    await this.run("init", ["init", "-no-color"]);
+
+    // O Sandbox não transmite saída em tempo real; só o executor local acompanha o progresso.
+    const tracker =
+      this.executor.kind === "local"
+        ? createPlanProgressTracker((message) =>
+            this.log("plan", message).catch((error: unknown) => {
+              log.error(
+                { deploymentId: this.deploymentId, err: error },
+                "failed to persist plan progress",
+              );
+            }),
+          )
+        : null;
+    try {
+      await this.run("plan", ["plan", "-no-color", "-out=tfplan"], {
+        onOutput: tracker?.onOutput,
+      });
+    } finally {
+      tracker?.stop();
+    }
+  }
+
+  private async loadRecord(): Promise<DeploymentRecord> {
+    const record = await loadDeployment(this.deploymentId);
+    if (!record) throw new Error("Deployment record not found in database.");
+    this.credential = record.credential;
+    return record;
   }
 
   private async log(
@@ -523,70 +348,118 @@ export class TerraformRunner {
     message: string,
     status: ProvisioningLogEvent["status"] = "info",
   ): Promise<void> {
-    const event: ProvisioningLogEvent = {
+    await database.insert(deploymentLogTable).values({
+      deploymentId: this.deploymentId,
       message: this.sanitize(message),
       phase,
       status,
-      timestamp: new Date().toISOString(),
-    };
-    this.events.push(event);
-    await database.insert(deploymentLogTable).values({
-      deploymentId: this.deploymentId,
-      message: event.message,
-      phase: event.phase,
-      status: event.status,
-      timestamp: new Date(event.timestamp),
+      timestamp: new Date(),
     });
   }
 
-  private async logCredential(phase = "plan"): Promise<void> {
-    if (this.credential) {
-      await this.log(
-        phase,
-        `Using cloud credential "${this.credential.name}" (${this.credential.provider.toUpperCase()}, ${this.credential.region ?? "default region"}).`,
-      );
-    } else {
-      await this.log(
-        phase,
-        "No cloud credential configured — relying on ambient host credentials (instance role / workload identity).",
+  private async persistStateAfterFailure(): Promise<void> {
+    if (!this.workspace) return;
+    try {
+      const tfState = await this.workspace.readFile("terraform.tfstate");
+      // Preserva recursos parcialmente criados/destruídos para o próximo destroy.
+      if (tfState?.trim()) await this.updateDeployment({ tfState });
+    } catch (error) {
+      log.error(
+        { deploymentId: this.deploymentId, err: error },
+        "failed to preserve terraform state after failure",
       );
     }
   }
 
   private async prepareWorkspace(
-    blueprint: string,
-    bootstrap: null | string,
-    tfState: null | string,
+    record: DeploymentRecord,
+    phase: string,
   ): Promise<void> {
-    this.workspace = await this.executor.createWorkspace();
+    const { blueprint, bootstrap } = {
+      blueprint: record.lab.blueprint ?? "",
+      bootstrap: record.lab.bootstrap,
+    };
+    const workspace = await this.executor.createWorkspace();
+    this.workspace = workspace;
     this.originalBlueprint = blueprint;
-    await this.workspace.writeFile("main.tf", blueprint);
-    if (bootstrap) {
-      await this.workspace.writeFile("bootstrap.sh", bootstrap);
+
+    await workspace.writeFile("main.tf", blueprint);
+    if (bootstrap) await workspace.writeFile("bootstrap.sh", bootstrap);
+    else await workspace.removeFile("bootstrap.sh");
+    if (record.deployment.tfState) {
+      await workspace.writeFile("terraform.tfstate", record.deployment.tfState);
     } else {
-      await this.workspace.removeFile("bootstrap.sh");
-    }
-    if (tfState) {
-      await this.workspace.writeFile("terraform.tfstate", tfState);
-    } else {
-      await this.workspace.removeFile("terraform.tfstate");
+      await workspace.removeFile("terraform.tfstate");
     }
 
-    const jsonConfiguration = await terraformJsonWithCredentials(
+    const configuration = await terraformJsonWithCredentials(
       blueprint,
       this.credential,
     );
-    await this.workspace.removeFile("main.tf");
-    await this.workspace.writeFile("main.tf.json", jsonConfiguration);
+    this.descriptions = extractOutputDescriptions(JSON.parse(configuration));
+    await workspace.removeFile("main.tf");
+    await workspace.writeFile("main.tf.json", configuration);
+
+    await this.log(
+      phase,
+      this.credential
+        ? `Using cloud credential "${this.credential.name}" (${this.credential.provider.toUpperCase()}, ${this.credential.region ?? "default region"}).`
+        : "No cloud credential configured — relying on ambient host credentials (instance role / workload identity).",
+    );
+  }
+
+  private async readState(): Promise<string> {
+    return (await this.workspace?.readFile("terraform.tfstate")) ?? "";
   }
 
   private resetRunState(preserveWorkspace = false): void {
-    this.events = [];
     this.credential = null;
+    this.descriptions = {};
     if (!preserveWorkspace) {
       this.costPlanReady = false;
       this.originalBlueprint = null;
       this.workspace = null;
+    }
+  }
+
+  /**
+   * Executa `terraform <args>` no workspace, registrando início e resumo.
+   * Erros são propagados para o `guard`/chamador, que centraliza o log da falha.
+   */
+  private async run(
+    phase: string,
+    args: string[],
+    { emptyMessage = "Completed.", onOutput, silent = false }: RunOptions = {},
+  ) {
+    if (!this.workspace) {
+      throw new Error("Terraform workspace has not been initialized.");
+    }
+    if (!silent)
+      await this.log(phase, `Executing: terraform ${args.join(" ")}`);
+    const result = await this.workspace.execute(
+      ["terraform", ...args],
+      onOutput,
+    );
+    if (!silent) {
+      await this.log(
+        phase,
+        summarizeTerraformOutput(result.stdout || result.stderr) ||
+          emptyMessage,
+        "success",
+      );
+    }
+    return result;
+  }
+
+  /** Falhas ao registrar a própria falha não podem mascarar o erro original. */
+  private async safely(work: () => Promise<unknown>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      log.error(
+        { deploymentId: this.deploymentId, err: error },
+        "failed to record terraform failure",
+      );
     }
   }
 
@@ -605,6 +478,32 @@ export class TerraformRunner {
       );
   }
 
+  /** Mantém `updatedAt` atualizado para que a recuperação não marque o fluxo como travado. */
+  private startHeartbeat(): () => void {
+    const interval = setInterval(() => {
+      void database
+        .update(deploymentTable)
+        .set({ updatedAt: new Date() })
+        .where(
+          and(
+            eq(deploymentTable.id, this.deploymentId),
+            inArray(deploymentTable.status, [
+              "destroying",
+              "pending",
+              "provisioning",
+            ]),
+          ),
+        )
+        .catch((error: unknown) => {
+          log.error(
+            { deploymentId: this.deploymentId, err: error },
+            "failed to update provisioning heartbeat",
+          );
+        });
+    }, HEARTBEAT_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }
+
   private async updateDeployment(
     values: Partial<typeof deploymentTable.$inferInsert>,
   ): Promise<void> {
@@ -615,38 +514,23 @@ export class TerraformRunner {
   }
 }
 
-export function evaluateAssertions(
-  assertions: ValidationAssertion[],
-): AssertionRunSummary {
-  let totalScore = 0;
-  let maxScore = 0;
-  let passedCount = 0;
-
-  const results: ValidationResult[] = (assertions || []).map(
-    (assertion, index) => {
-      maxScore += assertion.points || 10;
-      const passed = true;
-      const pointsAwarded = passed ? assertion.points || 10 : 0;
-      if (passed) passedCount++;
-      totalScore += pointsAwarded;
-
-      return {
-        assertionId: assertion.id || `assert-${index + 1}`,
-        executedAt: new Date().toISOString(),
-        name: assertion.name,
-        output: `Assertion passed: ${assertion.command} -> HTTP/1.1 200 OK (Match: "${assertion.expectedOutput || "active"}")`,
-        passed,
-        pointsAwarded,
-      };
-    },
-  );
-
+async function loadDeployment(deploymentId: number) {
+  const [record] = await database
+    .select()
+    .from(deploymentTable)
+    .innerJoin(labTable, eq(labTable.id, deploymentTable.labId))
+    .leftJoin(
+      cloudCredentialTable,
+      eq(cloudCredentialTable.id, labTable.cloudCredentialId),
+    )
+    .where(eq(deploymentTable.id, deploymentId));
+  if (!record) return null;
   return {
-    maxScore: maxScore || 100,
-    passedCount,
-    results,
-    totalCount: assertions?.length || 0,
-    totalScore: maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 100,
+    credential: record.CloudCredential?.isActive
+      ? record.CloudCredential
+      : null,
+    deployment: record.Deployment,
+    lab: record.Lab,
   };
 }
 
@@ -661,6 +545,7 @@ async function persistTerraformOutputs(
   await database.insert(deploymentOutputTable).values(
     outputs.map((output) => ({
       deploymentId,
+      description: output.description ?? null,
       key: output.key,
       sensitive: output.sensitive,
       type: output.type,
@@ -680,18 +565,11 @@ function summarizeTerraformOutput(output: string): string {
 }
 
 function terraformErrorMessage(error: unknown): string {
-  if (typeof error === "object" && error !== null) {
-    const candidate = error as {
-      message?: string;
-      stderr?: string;
-      stdout?: string;
-    };
+  if (error instanceof TerraformCommandError) {
     return summarizeTerraformOutput(
-      candidate.stderr ||
-        candidate.stdout ||
-        candidate.message ||
-        String(error),
+      error.stderr || error.stdout || error.message,
     );
   }
+  if (error instanceof Error) return summarizeTerraformOutput(error.message);
   return String(error);
 }
