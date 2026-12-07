@@ -7,7 +7,7 @@ import { fail, ok } from "@/lib/action-result";
 import { requireLabAccess } from "@/lib/authorization";
 import { database } from "@/lib/database";
 import { defineAction } from "@/lib/define-action";
-import { labFilePathnames, removeBlobs } from "@/lib/lab/sync-files";
+import { collectLabBlobs, purgeLabBlobs } from "@/lib/lab/sync-files";
 import { lessonPath } from "@/lib/paths";
 import { deployment, lab, labSubmission } from "@/schema";
 import { deleteLabValidation } from "@/validations";
@@ -18,7 +18,7 @@ export const deleteLabAction = defineAction(
   async ({ labId }) => {
     const scope = await requireLabAccess(labId, { staff: true });
 
-    const pathnames = await labFilePathnames([labId]);
+    const blobs = await collectLabBlobs([labId]);
 
     const [deleted] = await database
       .delete(lab)
@@ -46,7 +46,7 @@ export const deleteLabAction = defineAction(
       );
     }
 
-    await removeBlobs(pathnames);
+    await purgeLabBlobs(blobs);
 
     revalidatePath(lessonPath(scope), "layout");
     return ok({ labId });

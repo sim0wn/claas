@@ -7,7 +7,7 @@ import { ok } from "@/lib/action-result";
 import { requireCourseAccess } from "@/lib/authorization";
 import { database } from "@/lib/database";
 import { defineAction } from "@/lib/define-action";
-import { labFilePathnames, removeBlobs } from "@/lib/lab/sync-files";
+import { collectLabBlobs, purgeLabBlobs } from "@/lib/lab/sync-files";
 import { course, lab, lesson } from "@/schema";
 import { deleteCourseValidation } from "@/validations";
 
@@ -24,10 +24,10 @@ export const deleteCourseAction = defineAction(
       .from(lab)
       .innerJoin(lesson, eq(lesson.id, lab.lessonId))
       .where(eq(lesson.courseId, courseId));
-    const pathnames = await labFilePathnames(courseLabs.map(({ id }) => id));
+    const blobs = await collectLabBlobs(courseLabs.map(({ id }) => id));
 
     await database.delete(course).where(eq(course.id, courseId));
-    await removeBlobs(pathnames);
+    await purgeLabBlobs(blobs);
 
     revalidatePath(`/organizations/${organizationId}`, "layout");
     return ok({ courseId });

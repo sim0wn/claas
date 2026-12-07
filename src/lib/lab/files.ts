@@ -24,6 +24,7 @@ export const LAB_FILE_EXTENSIONS: Record<LabFileKind, readonly string[]> = {
 };
 
 export const LAB_FILE_LIMITS = {
+  blueprintBytes: 256 * 1024,
   fileBytes: 64 * 1024,
   files: 10,
   nameLength: 63,

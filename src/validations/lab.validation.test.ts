@@ -21,7 +21,7 @@ function parse(files: string | undefined, isShared?: string) {
 test("files defaults to empty and isShared follows the checkbox", () => {
   const result = parse(undefined);
   assert.ok(result.success);
-  assert.deepEqual(result.data.files, []);
+  assert.equal(result.data.files, undefined);
   assert.equal(result.data.isShared, false);
   const shared = parse(undefined, "true");
   assert.ok(shared.success && shared.data.isShared);
@@ -33,7 +33,7 @@ test("files accepts valid scripts", () => {
   ]);
   const result = parse(files);
   assert.ok(result.success);
-  assert.equal(result.data.files[0].name, "setup.sh");
+  assert.equal(result.data.files![0].name, "setup.sh");
 });
 
 test("files rejects malformed json and unsafe names", () => {

@@ -10,7 +10,7 @@
     "lint:fix": "eslint --fix",
     "test": "bun test",
     "db:generate": "drizzle-kit generate",
-    "db:migrate-bootstrap": "bun run src/scripts/migrate-bootstrap-to-blob.ts",
+    "db:migrate-lab-content": "bun run src/scripts/migrate-lab-content-to-blob.ts",
     "db:push": "drizzle-kit push",
     "db:seed": "bun run src/scripts/seed.ts"
   },

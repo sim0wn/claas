@@ -5,6 +5,7 @@ import type { CostEstimate } from "@/lib/cost/types";
 import { estimateAwsCosts } from "@/lib/cost/aws-adapter";
 import { parseTerraformPlanResources } from "@/lib/cost/terraform-plan";
 import { database } from "@/lib/database";
+import { loadLabBlueprint } from "@/lib/lab/sync-blueprint";
 import { loadLabFiles } from "@/lib/lab/sync-files";
 import { createLogger } from "@/lib/logger";
 import {
@@ -146,7 +147,7 @@ export class TerraformRunner {
     await this.discardCostEstimate();
     this.resetRunState();
     const record = await loadDeployment(this.deploymentId);
-    if (!record?.lab.blueprint?.trim()) return null;
+    if (!record?.lab.blueprintId) return null;
     this.credential = record.credential;
     await this.log(
       "estimate",
@@ -205,7 +206,7 @@ export class TerraformRunner {
     record: DeploymentRecord,
     { requireCredential = false } = {},
   ): void {
-    if (!record.lab.blueprint?.trim()) {
+    if (!record.lab.blueprintId) {
       throw new Error("O laboratório não possui um blueprint Terraform.");
     }
     if (requireCredential && record.lab.cloudCredentialId && !this.credential) {
@@ -376,7 +377,7 @@ export class TerraformRunner {
     record: DeploymentRecord,
     phase: string,
   ): Promise<void> {
-    const blueprint = record.lab.blueprint ?? "";
+    const blueprint = (await loadLabBlueprint(record.lab.id)) ?? "";
     const files = await loadLabFiles(record.lab.id);
     const workspace = await this.executor.createWorkspace();
     this.workspace = workspace;

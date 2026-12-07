@@ -1,6 +1,10 @@
 import * as z from "zod";
 
-import { LAB_FILE_KINDS, validateLabFiles } from "@/lib/lab/files";
+import {
+  LAB_FILE_KINDS,
+  LAB_FILE_LIMITS,
+  validateLabFiles,
+} from "@/lib/lab/files";
 
 import { idList, optionalText, positiveInt } from "./common";
 
@@ -14,8 +18,10 @@ const optionalId = (message: string) =>
 /** Arquivos de inicialização enviados pelo formulário como JSON em um único campo. */
 const labFilesField = z
   .string()
-  .default("[]")
+  .optional()
   .transform((raw, context) => {
+    // Ausente = não alterar os arquivos existentes.
+    if (raw === undefined) return undefined;
     try {
       return JSON.parse(raw) as unknown;
     } catch {
@@ -27,15 +33,18 @@ const labFilesField = z
     }
   })
   .pipe(
-    z.array(
-      z.object({
-        content: z.string(),
-        kind: z.enum(LAB_FILE_KINDS, "Tipo de arquivo inválido."),
-        name: z.string().trim(),
-      }),
-    ),
+    z
+      .array(
+        z.object({
+          content: z.string(),
+          kind: z.enum(LAB_FILE_KINDS, "Tipo de arquivo inválido."),
+          name: z.string().trim(),
+        }),
+      )
+      .optional(),
   )
   .superRefine((files, context) => {
+    if (!files) return;
     const { byIndex, list } = validateLabFiles(files);
     for (const message of list) context.addIssue({ code: "custom", message });
     for (const [index, message] of byIndex) {
@@ -46,7 +55,10 @@ const labFilesField = z
 
 export const saveLabValidation = z
   .object({
-    blueprint: z.string().optional(),
+    blueprint: z
+      .string()
+      .max(LAB_FILE_LIMITS.blueprintBytes, "O blueprint é grande demais.")
+      .optional(),
     cloudCredentialId: z.uuid("Selecione uma credencial de nuvem."),
     description: optionalText,
     difficulty: z.enum(["guided", "standard", "challenge"]).default("standard"),

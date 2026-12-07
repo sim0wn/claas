@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { database } from "@/lib/database";
+import { syncLabBlueprint } from "@/lib/lab/sync-blueprint";
 import { syncLabFiles } from "@/lib/lab/sync-files";
 import {
   assertion,
@@ -327,8 +328,8 @@ output "endpoint_url" {
       .returning();
 
     sharedLab = createdLab;
-    await seedLabFiles(
-      createdLab.id,
+    await seedLabContent(
+      createdLab,
       "#!/bin/bash\nsudo apt update && sudo apt install -y nginx nodejs\nsudo systemctl restart nginx",
     );
   }
@@ -519,8 +520,8 @@ resource "aws_instance" "student_proxy" {
       .returning();
 
     individualLab = createdLab;
-    await seedLabFiles(
-      createdLab.id,
+    await seedLabContent(
+      createdLab,
       "#!/bin/bash\nsudo apt update && sudo apt install -y nginx\nsudo systemctl enable nginx && sudo systemctl start nginx",
     );
   }
@@ -906,13 +907,27 @@ resource "aws_instance" "student_proxy" {
   console.info("✅ Database seeded successfully!");
 }
 
-/** Envia o script de exemplo ao Blob; sem armazenamento configurado, apenas avisa. */
-async function seedLabFiles(labId: number, content: string) {
+/**
+ * Envia blueprint e script de exemplo ao Blob e limpa a coluna legada `blueprint`.
+ * Sem armazenamento configurado, apenas avisa (o blueprint fica na coluna legada
+ * até `bun run db:migrate-lab-content`).
+ */
+async function seedLabContent(
+  created: typeof lab.$inferSelect,
+  script: string,
+) {
   try {
-    await syncLabFiles(labId, [{ content, kind: "bash", name: "setup.sh" }]);
+    await syncLabBlueprint(created.id, created.blueprint ?? "");
+    await syncLabFiles(created.id, [
+      { content: script, kind: "bash", name: "setup.sh" },
+    ]);
+    await database
+      .update(lab)
+      .set({ blueprint: null })
+      .where(eq(lab.id, created.id));
   } catch (error) {
     console.warn(
-      "⚠️  Arquivos de inicialização não foram enviados (Vercel Blob configurado?):",
+      "⚠️  Blueprint/arquivos não foram enviados (Vercel Blob configurado?):",
       error instanceof Error ? error.message : error,
     );
   }

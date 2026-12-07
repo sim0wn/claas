@@ -39,7 +39,6 @@ import { TerraformBlueprintEditor } from "./terraform-blueprint-editor";
 
 export type LabFormValues = {
   [key: string]: unknown;
-  blueprint?: null | string;
   cloudCredentialId?: null | string;
   description?: null | string;
   difficulty?: string;
@@ -76,8 +75,10 @@ output "endpoint_url" {
   value = "http://\${aws_instance.web.public_ip}:8080"
 }`;
 
-type FilesState =
-  { files: LabFileInput[]; status: "ready" } | { status: "error" | "loading" };
+type ContentState =
+  (LabContent & { status: "ready" }) | { status: "error" | "loading" };
+
+type LabContent = { blueprint: null | string; files: LabFileInput[] };
 
 export function EditLabDialog({
   cloudCredentials,
@@ -108,7 +109,7 @@ export function EditLabDialog({
       : "Laboratório criado com sucesso!",
   });
 
-  const files = useLabFiles(activeLabId, open);
+  const content = useLabContent(activeLabId, open);
   const credentialItems = cloudCredentials.map((credential) => ({
     label: `${credential.name} (${credential.provider} · ${credential.region})`,
     value: credential.id,
@@ -279,28 +280,33 @@ export function EditLabDialog({
 
             <Field data-invalid={Boolean(fieldError(state, "blueprint"))}>
               <FieldLabel>Modelo Terraform (.tf)</FieldLabel>
-              <TerraformBlueprintEditor
-                defaultValue={lab?.blueprint ?? DEFAULT_TERRAFORM_TEMPLATE}
-              />
+              {content.status === "ready" && (
+                <TerraformBlueprintEditor
+                  defaultValue={content.blueprint ?? DEFAULT_TERRAFORM_TEMPLATE}
+                />
+              )}
+              {content.status === "loading" && (
+                <Skeleton className="h-80 w-full" />
+              )}
               <FieldError errors={fieldError(state, "blueprint")} />
             </Field>
 
             <Field data-invalid={Boolean(fieldError(state, "files"))}>
               <FieldLabel>Arquivos de inicialização (opcional)</FieldLabel>
-              {files.status === "loading" && (
+              {content.status === "loading" && (
                 <Skeleton className="h-32 w-full" />
               )}
-              {files.status === "error" && (
-                <p className="text-sm text-destructive">
-                  Não foi possível carregar os arquivos. Feche e abra o diálogo
-                  para tentar novamente.
-                </p>
-              )}
-              {files.status === "ready" && (
-                <LabFilesEditor defaultFiles={files.files} />
+              {content.status === "ready" && (
+                <LabFilesEditor defaultFiles={content.files} />
               )}
               <FieldError errors={fieldError(state, "files")} />
             </Field>
+            {content.status === "error" && (
+              <p className="text-sm text-destructive">
+                Não foi possível carregar o modelo e os arquivos. Feche e abra o
+                diálogo para tentar novamente.
+              </p>
+            )}
           </FieldGroup>
 
           <DialogFooter className="mt-6">
@@ -312,7 +318,10 @@ export function EditLabDialog({
             >
               Cancelar
             </Button>
-            <Button disabled={pending} type="submit">
+            <Button
+              disabled={pending || content.status !== "ready"}
+              type="submit"
+            >
               {pending
                 ? isEditing
                   ? "Salvando..."
@@ -328,11 +337,14 @@ export function EditLabDialog({
   );
 }
 
-/** Carrega os arquivos de inicialização de um laboratório existente (somente staff). */
-function useLabFiles(labId: number | undefined, enabled: boolean): FilesState {
+/** Carrega blueprint e arquivos de um laboratório existente (somente staff). */
+function useLabContent(
+  labId: number | undefined,
+  enabled: boolean,
+): ContentState {
   const [loaded, setLoaded] = useState<{
+    content?: LabContent;
     failed?: boolean;
-    files?: LabFileInput[];
     labId?: number;
   }>({});
 
@@ -342,8 +354,8 @@ function useLabFiles(labId: number | undefined, enabled: boolean): FilesState {
     fetch(`/api/labs/${labId}/files`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status));
-        const body = (await response.json()) as { files: LabFileInput[] };
-        setLoaded({ files: body.files, labId });
+        const content = (await response.json()) as LabContent;
+        setLoaded({ content, labId });
       })
       .catch((error: unknown) => {
         if ((error as Error).name !== "AbortError") {
@@ -353,8 +365,8 @@ function useLabFiles(labId: number | undefined, enabled: boolean): FilesState {
     return () => controller.abort();
   }, [enabled, labId]);
 
-  if (!labId) return { files: [], status: "ready" };
+  if (!labId) return { blueprint: null, files: [], status: "ready" };
   if (loaded.labId !== labId) return { status: "loading" };
-  if (loaded.failed || !loaded.files) return { status: "error" };
-  return { files: loaded.files, status: "ready" };
+  if (loaded.failed || !loaded.content) return { status: "error" };
+  return { ...loaded.content, status: "ready" };
 }

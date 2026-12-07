@@ -24,8 +24,8 @@ export const vercelBlobStorage: LabFileStorage = {
     if (!result || result.statusCode !== 200) {
       throw new LabFileStorageError("Arquivo não encontrado no armazenamento.");
     }
-    if (result.blob.size > LAB_FILE_LIMITS.fileBytes) {
-      throw new LabFileStorageError("Arquivo maior que o limite permitido.");
+    if (result.blob.size > LAB_FILE_LIMITS.blueprintBytes) {
+      throw new LabFileStorageError("Conteúdo maior que o limite permitido.");
     }
     return new Response(result.stream).text();
   },

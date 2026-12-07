@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { requireLabAccess } from "@/lib/authorization";
+import { loadLabBlueprint } from "@/lib/lab/sync-blueprint";
 import { loadLabFiles } from "@/lib/lab/sync-files";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("lab-files-route");
 
-/** Arquivos de inicialização de um laboratório. Somente professores (staff). */
+/** Blueprint e arquivos de inicialização de um laboratório. Somente professores (staff). */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ labId: string }> },
@@ -22,7 +23,11 @@ export async function GET(
   await requireLabAccess(labId, { staff: true });
 
   try {
-    return NextResponse.json({ files: await loadLabFiles(labId) });
+    const [blueprint, files] = await Promise.all([
+      loadLabBlueprint(labId),
+      loadLabFiles(labId),
+    ]);
+    return NextResponse.json({ blueprint, files });
   } catch (error) {
     log.error({ err: error, labId }, "failed to load lab files");
     return NextResponse.json(

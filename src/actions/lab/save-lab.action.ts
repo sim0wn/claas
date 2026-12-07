@@ -7,7 +7,12 @@ import { fail, ok } from "@/lib/action-result";
 import { requireLabAccess, requireLessonAccess } from "@/lib/authorization";
 import { database } from "@/lib/database";
 import { defineAction } from "@/lib/define-action";
-import { syncLabFiles } from "@/lib/lab/sync-files";
+import { syncLabBlueprint } from "@/lib/lab/sync-blueprint";
+import {
+  collectLabBlobs,
+  purgeLabBlobs,
+  syncLabFiles,
+} from "@/lib/lab/sync-files";
 import { createLogger } from "@/lib/logger";
 import { lessonPath } from "@/lib/paths";
 import { cloudCredential, lab } from "@/schema";
@@ -19,7 +24,7 @@ const log = createLogger("save-lab");
 export const saveLabAction = defineAction(
   "saveLab",
   saveLabValidation,
-  async ({ files, labId, lessonId, ...values }) => {
+  async ({ blueprint, files, labId, lessonId, ...values }) => {
     const scope = labId
       ? await requireLabAccess(labId, { staff: true })
       : await requireLessonAccess(lessonId!, { staff: true });
@@ -68,11 +73,22 @@ export const saveLabAction = defineAction(
     revalidatePath(lessonPath(scope), "layout");
 
     try {
-      await syncLabFiles(saved.id, files);
+      // Campos ausentes significam "não alterar" (ex.: conteúdo não carregado).
+      if (blueprint !== undefined) await syncLabBlueprint(saved.id, blueprint);
+      if (files !== undefined) await syncLabFiles(saved.id, files);
     } catch (error) {
-      log.error({ err: error, labId: saved.id }, "failed to sync lab files");
+      log.error({ err: error, labId: saved.id }, "failed to sync lab content");
+      if (!labId) {
+        // Evita um laboratório vazio órfão (e duplicado na nova tentativa).
+        const blobs = await collectLabBlobs([saved.id]);
+        await database.delete(lab).where(eq(lab.id, saved.id));
+        await purgeLabBlobs(blobs);
+        return fail(
+          "Não foi possível salvar o modelo e os arquivos do laboratório. Tente novamente.",
+        );
+      }
       return fail(
-        "O laboratório foi salvo, mas não foi possível salvar os arquivos de inicialização. Tente novamente.",
+        "As configurações foram salvas, mas não foi possível salvar o modelo e os arquivos. Tente novamente.",
       );
     }
 

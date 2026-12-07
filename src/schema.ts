@@ -262,10 +262,30 @@ export const enrollment = snakeCase.table(
   ],
 );
 
+/** Metadados do blueprint Terraform; o conteúdo fica no Vercel Blob (privado). */
+export const labBlueprint = snakeCase.table(
+  "LabBlueprint",
+  ({ integer, serial, text, timestamp }) => ({
+    blobPathname: text().notNull(),
+    createdAt: timestamp().defaultNow().notNull(),
+    id: serial().primaryKey(),
+    sha256: text().notNull(),
+    size: integer().notNull(),
+    updatedAt: timestamp()
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  }),
+);
+
 export const lab = snakeCase.table(
   "Lab",
   ({ boolean, integer, serial, text, timestamp, uuid }) => ({
-    blueprint: text(), // Terraform (.tf) HCL specification
+    /** @deprecated Substituído por `blueprintId` (Vercel Blob); mantido até a migração dos dados. */
+    blueprint: text(),
+    blueprintId: integer().references(() => labBlueprint.id, {
+      onDelete: "set null",
+    }),
     /** @deprecated Substituído por `LabFile` (Vercel Blob); mantido até a migração dos dados. */
     bootstrap: text(),
     cloudCredentialId: uuid().references(() => cloudCredential.id, {

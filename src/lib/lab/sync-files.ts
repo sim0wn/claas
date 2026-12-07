@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 
 import { database } from "@/lib/database";
 import { createLogger } from "@/lib/logger";
-import { labFile } from "@/schema";
+import { lab, labBlueprint, labFile } from "@/schema";
 
 import { type LabFileStorage, vercelBlobStorage } from "./file-storage";
 import {
@@ -77,20 +77,43 @@ export const labFileRepository: LabFileRepository = {
   },
 };
 
+export type LabBlobs = {
+  /** Linhas de `LabBlueprint` que perdem o dono quando os labs são excluídos. */
+  blueprintIds: number[];
+  pathnames: string[];
+};
+
 export type LoadedLabFile = {
   content: string;
   kind: LabFileKind;
   name: string;
 };
 
-/** Pathnames dos arquivos afetados por exclusões em cascata (coletar antes do DELETE). */
-export async function labFilePathnames(labIds: readonly number[]) {
-  if (labIds.length === 0) return [];
-  const rows = await database
-    .select({ blobPathname: labFile.blobPathname })
-    .from(labFile)
-    .where(inArray(labFile.labId, [...labIds]));
-  return rows.map((row) => row.blobPathname);
+/**
+ * Coleta o que precisa ser limpo quando laboratórios são excluídos: os blobs
+ * (arquivos e blueprint) e as linhas de `LabBlueprint` (a FK aponta de `Lab`
+ * para o blueprint, então o cascade não as remove). Chamar antes do DELETE.
+ */
+export async function collectLabBlobs(
+  labIds: readonly number[],
+): Promise<LabBlobs> {
+  if (labIds.length === 0) return { blueprintIds: [], pathnames: [] };
+  const ids = [...labIds];
+  const [files, blueprints] = await Promise.all([
+    database
+      .select({ pathname: labFile.blobPathname })
+      .from(labFile)
+      .where(inArray(labFile.labId, ids)),
+    database
+      .select({ id: labBlueprint.id, pathname: labBlueprint.blobPathname })
+      .from(lab)
+      .innerJoin(labBlueprint, eq(labBlueprint.id, lab.blueprintId))
+      .where(inArray(lab.id, ids)),
+  ]);
+  return {
+    blueprintIds: blueprints.map(({ id }) => id),
+    pathnames: [...files, ...blueprints].map(({ pathname }) => pathname),
+  };
 }
 
 /** Lê do armazenamento o conteúdo dos arquivos do laboratório (ordem alfabética). */
@@ -118,6 +141,23 @@ export async function loadLabFiles(
       return { content, kind: row.kind as LabFileKind, name: row.name };
     }),
   );
+}
+
+/** Depois do DELETE dos labs: remove as linhas de blueprint e os blobs (best-effort). */
+export async function purgeLabBlobs(
+  { blueprintIds, pathnames }: LabBlobs,
+  storage: LabFileStorage = vercelBlobStorage,
+): Promise<void> {
+  if (blueprintIds.length > 0) {
+    try {
+      await database
+        .delete(labBlueprint)
+        .where(inArray(labBlueprint.id, blueprintIds));
+    } catch (error) {
+      log.error({ err: error }, "failed to delete lab blueprint rows");
+    }
+  }
+  await removeBlobs(pathnames, storage);
 }
 
 /** Apaga blobs sem interromper o fluxo: falhas só geram log (ficam órfãos). */
