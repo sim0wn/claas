@@ -14,6 +14,9 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().optional(),
   TERRAFORM_SANDBOX_IMAGE: z.string().optional(),
   TERRAFORM_WORKSPACE_DIR: z.string().default("/tmp/claas-deployments"),
+  VERCEL_ENV: z
+    .enum(["production", "preview", "development"])
+    .default("development"),
   VERCEL_URL: z.hostname().optional(),
 });
 
