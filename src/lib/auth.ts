@@ -149,7 +149,7 @@ export const auth = betterAuth({
         inviter,
         organization,
       }) {
-        const acceptUrl = `${getAppUrl()}/organizations/invitation/${id}`;
+        const acceptUrl = `${getAppUrl()}/invitation/${id}`;
         if (process.env.NODE_ENV === "development") {
           log.debug({ acceptUrl, email }, "invitation link generated");
         }

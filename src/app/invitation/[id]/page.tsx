@@ -24,12 +24,9 @@ export default async function InvitePage({
   const { id } = await params;
   const headers = await nextHeaders();
 
-  // Convidado sem sessão: entra por magic link e volta para este convite.
   const session = await auth.api.getSession({ headers });
   if (!session) {
-    redirect(
-      `/auth?callbackURL=${encodeURIComponent(`/organizations/invitation/${id}`)}`,
-    );
+    redirect(`/auth?callbackURL=${encodeURIComponent(`/invitation/${id}`)}`);
   }
 
   const invitation = await auth.api.getInvitation({
@@ -72,11 +69,13 @@ export default async function InvitePage({
   async function onAccept() {
     "use server";
     await auth.api.acceptInvitation({ body: { invitationId: id }, headers });
+    redirect("/organizations");
   }
 
   async function onDeny() {
     "use server";
     await auth.api.rejectInvitation({ body: { invitationId: id }, headers });
+    redirect("/organizations");
   }
 
   return (

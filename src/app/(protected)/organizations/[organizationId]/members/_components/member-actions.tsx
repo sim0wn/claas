@@ -31,7 +31,7 @@ export function InviteRowActions({ invitationId }: { invitationId: string }) {
 
   const copyInviteLink = () => {
     navigator.clipboard.writeText(
-      `${window.location.origin}/organizations/invitation/${invitationId}`,
+      `${window.location.origin}/invitation/${invitationId}`,
     );
     toast.success("Link do convite copiado!");
   };

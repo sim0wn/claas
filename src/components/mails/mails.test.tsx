@@ -6,7 +6,7 @@ import { optionalInternalPath } from "@/validations/auth.validation";
 import { InvitationMail, MagicLinkMail } from ".";
 
 const invitation = {
-  acceptUrl: "https://claas.test/organizations/invitation/abc",
+  acceptUrl: "https://claas.test/invitation/abc",
   expiresAt: "quarta-feira, 9 de dezembro de 2026, 18:30",
   expiresIn: "48 horas",
   inviteeEmail: "aluno@escola.edu.br",
@@ -27,7 +27,7 @@ test("invitation mail shows organization, inviter, role, expiry and link", async
     "Acessa os laboratórios dos cursos.",
     "aluno@escola.edu.br",
     "48 horas",
-    'href="https://claas.test/organizations/invitation/abc"',
+    'href="https://claas.test/invitation/abc"',
   ]) {
     expect(html).toContain(text);
   }
@@ -55,9 +55,7 @@ test("magic link mail shows the link and its validity", async () => {
 
 test("callbackURL only accepts internal paths", () => {
   const parse = (value?: string) => optionalInternalPath.parse(value);
-  expect(parse("/organizations/invitation/abc")).toBe(
-    "/organizations/invitation/abc",
-  );
+  expect(parse("/invitation/abc")).toBe("/invitation/abc");
   for (const bad of ["//evil.com", "https://evil.com", "/\\evil.com", "x"]) {
     expect(parse(bad)).toBeUndefined();
   }
